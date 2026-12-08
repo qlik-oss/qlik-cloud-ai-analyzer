@@ -755,6 +755,33 @@
   },
   {
     "qInfo": {
+      "qId": "TTuJU",
+      "qType": "dimension"
+    },
+    "qDim": {
+      "qGrouping": "H",
+      "qFieldDefs": [
+        "Knowledgebase Name",
+        "Document Name"
+      ],
+      "qFieldLabels": [],
+      "qAlias": "Knowledgebase\u003eDocument",
+      "qOrigin": "PROGRAM",
+      "title": "Knowledgebase\u003eDocument",
+      "coloring": {
+        "changeHash": "0.4804471784462263",
+        "hasValueColors": false,
+        "colorMapRef": "TTuJU"
+      }
+    },
+    "qMetaDef": {
+      "title": "Knowledgebase\u003eDocument",
+      "description": "",
+      "tags": []
+    }
+  },
+  {
+    "qInfo": {
       "qId": "a18430bc-2fa7-4b3f-a246-eae4a7df59cb",
       "qType": "dimension"
     },
