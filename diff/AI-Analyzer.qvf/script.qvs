@@ -133,7 +133,7 @@ SET vFeedbackLookbackDays						= 10;
 // version of this script (without the fields this version needs) triggers a clean full rebuild instead of an error.
 sub CheckQvdField(vCheckQvd, vCheckField)
     let vQvdHasField = 0;
-    for vFi = 0 to QvdNoOfFields('$(vCheckQvd)') - 1
+    for vFi = 1 to QvdNoOfFields('$(vCheckQvd)')
         if QvdFieldName('$(vCheckQvd)', $(vFi)) = '$(vCheckField)' then
             let vQvdHasField = 1;
         end if
