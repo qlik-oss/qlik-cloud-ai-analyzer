@@ -19,7 +19,134 @@ SET DayNames='Mon;Tue;Wed;Thu;Fri;Sat;Sun';
 SET LongDayNames='Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday';
 SET NumericalAbbreviation='3:k;6:M;9:G;12:T;15:P;18:E;21:Z;24:Y;-3:m;-6:μ;-9:n;-12:p;-15:f;-18:a;-21:z;-24:y';
 
+///$tab Subroutines
+Sub multiTenantLogic
 
+if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
+	FOR i = NoOfTables() - 1 TO 0 STEP -1
+        LET vTableName = TableName($(i));
+        TRACE Storing table: $(vTableName);
+        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
+        DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
+    NEXT i
+
+        tables_to_pull:
+        load * inline [
+        table_name
+        Fact
+        LinkTable
+        Quota
+        Spaces
+        Assistants
+        Knowledgebases
+        Applications
+        Feedback
+        Citations
+        KB_Documents
+        ];
+        // Assistants_KB_Link is no longer a table: the assistant <-> knowledge base rows are in LinkTable.
+        // All child apps must run this script version, otherwise their stored tables will not fit this data model.
+
+        let vTableCount = NoOfRows('tables_to_pull');
+        
+
+
+        // loop through every tenant folder
+        for each vTenantPath in DirList('$(vMulti_Tenant_Storage_Location)')
+                trace *** Pulling data for $(vTenantId_FromStorage). ***;
+                tenants_pulled:
+                load
+                    subfield('$(vTenantPath)','/',-2) as tenant_pulled
+                autogenerate 1;
+
+                for i = 0 to ($(vTableCount) - 1)
+                    let vTable = peek('table_name',$(i),'tables_to_pull');
+                    trace vTable = $(vTable);
+                    for each vFile in FileList('$(vTenantPath)')
+                        trace $(vTable), vFile = $(vFile);
+                        vTableNameFromFile = subfield(subfield('$(vFile)','/',-1),'.',1);
+                        trace vTableNameFromFile = $(vTableNameFromFile);
+                        if '$(vTableNameFromFile)' = '$(vTable)' then
+                            if IsNull(TableNumber('$(vTable)')) then
+                                [$(vTable)]:
+                                load
+                                    *
+                                from [$(vFile)](qvd);
+                            else
+                                concatenate($(vTable))
+                                load
+                                    *
+                                from [$(vFile)](qvd);
+                        end if
+                        end if
+                    next vFile
+                next i 
+        next vTenantPath
+
+        drop table tables_to_pull;
+        
+        /*
+        Calendar
+        */
+        if alt(NoOfRows('Fact'),0) > 0 then
+
+                cal_MaxDate:
+                load
+                    max(Date) as maxDate
+                resident Fact;
+
+                let vMaxDate = Peek('maxDate',0,'cal_MaxDate');
+                    drop table cal_MaxDate;
+
+                cal_MinDate:
+                load
+                    min(Date) as minDate
+                resident Fact;
+
+                let vMinDate = num(monthstart(peek('minDate',0,'cal_MinDate')));
+                    drop table cal_MinDate;
+
+                for i = 0 to ($(vMaxDate) - $(vMinDate))
+
+                    Calendar_tmp:
+                    load
+                        date($(vMinDate)+$(i)) as Date
+                    AutoGenerate(1);
+
+                next i
+
+
+                Calendar:
+                load *
+                    ,autonumber([Year-Month])				as [Month Serial]
+                ;
+                load
+                    Date
+                    ,day(Date)								as [Day of Month]
+                    ,date(monthstart(Date),'YYYY-MMM') 		as [Year-Month]
+                    ,month(Date) 							as [Month]
+                    ,year(Date) 							as [Year]
+                    ,'Q'&quarter(Date) 						as [Quarter]
+                    ,'Q'&quarter(Date)&'-'&year(Date) 		as [Quarter-Year]
+                resident Calendar_tmp;    
+                    drop table Calendar_tmp;
+
+                let vTableRowCount = alt(NoOfRows('Calendar'),0);
+                trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
+        end if
+
+elseif vu_multi_tenant_enabled = 1 then
+	FOR i = NoOfTables() - 1 TO 0 STEP -1
+        LET vTableName = TableName($(i));
+        TRACE Storing table: $(vTableName);
+        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
+        //DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
+    NEXT i
+else
+    exit script;
+end if
+
+End Sub
  
 ///$tab Variable Set Up / Config
 /*
@@ -27,7 +154,7 @@ SET NumericalAbbreviation='3:k;6:M;9:G;12:T;15:P;18:E;21:Z;24:Y;-3:m;-6:μ;-9:n;
     to an existing Qlik Cloud API for this tenant.  A good connection to choose is the connection
     used by the other monitoring apps.
 */
-let vDataConnection 			= '';
+let vDataConnection 			= ''; //'space name:connection name'
 
 
 LIB CONNECT TO '$(vDataConnection)';
@@ -39,7 +166,7 @@ LET vQVDSpaceName				= '';
 /*
 	3. Enter the name of the folder you wish to store the QVDs in.
 */
-LET vQVDFolderName				= 'AI Monitoring QVDs';
+LET vQVDFolderName				= '';
 /*
 	4. No need to change this variable, by default it will use the information from #2 and #3
 */
@@ -68,12 +195,20 @@ let vMulti_Tenant_Storage_Location = '';
 // -----------------------------------------------------------------------------------------------
 //
 //
-let vAppVersion					='1.0.1';
+let vAppVersion					='1.1.0';
 let vTenantName 				= GetSysAttr('tenantUrlAlias');
 let vTenantId					= GetSysAttr('tenantId');
 LET vAuditQueryAddedDate		= MakeDate(2024,9,1); // The audit query date was added mid-September, so the numbers will likely not be whole for that month
 LET v90BackGMT				 	= Date(Today(1) - 90);
 SET vu_initial_days_back 		= 90;
+let vu_initial_date             = date(floor(monthstart(now()-$(vu_initial_days_back))),'YYYY-MM-DD');
+//let vu_initial_date             = date(floor(now()-$(vu_initial_days_back)),'YYYY-MM-DD')&'T00:00:00Z';
+
+
+    trace ------;
+    trace vu_initial_date = $(vu_initial_date);
+    trace ------;
+
 
 LET vInitialDaysBack			= If($(vu_initial_days_back)>0 AND $(vu_initial_days_back)<=90,Date(Today(1) - $(vu_initial_days_back)),$(v90BackGMT)); // If there is an initial days back setting that is between 0 and 90, set it, otherwise set it to 90
 LET vInitialDaysBack			= If(Date('$(vInitialDaysBack)')<=Date('$(vAuditQueryAddedDate)'),Date('$(vAuditQueryAddedDate)'),Date('$(vInitialDaysBack)')); // reset to October 1st 2024 if less than setting to account for when query event data was added
@@ -92,6 +227,11 @@ let vAnswersQuestionsQuotaQVD_Exists 			= 0;
 let vMCPExecutionsQVD_Exists					= 0;
 let vMCPAggrQVD_Exists							= 0;
 let vAnswersAuditQVD_Exists						= 0;
+let vAnswersFeedbackQVD_Exists					= 0;
+let vAnswersCitationsQVD_Exists					= 0;
+let vLegacyFeedbackQVD_Exists					= 0;
+let vLegacyCitationsQVD_Exists					= 0;
+let vKBDocumentsQVD_Exists						= 0;
 
 let vDataExists_AppsWithAnswersEnabled 			= 0;
 let vDataExists_Assistants 						= 0;
@@ -110,6 +250,108 @@ let vFact_MCPAggr								= 0;
 let vFact_NewAnswersAudit						= 0;
 
 let vTableRowCount								= 0;
+
+// Feedback (thumbs up/down) can arrive after an answer was first extracted, so in incremental mode
+// the feedback extract re-reads the answers of the last N days before the newest answer already stored.
+SET vFeedbackLookbackDays						= 10;
+
+// Helper: sets vQvdHasField to 1 if the QVD contains the field. Used so that a QVD written by an older
+// version of this script (without the fields this version needs) triggers a clean full rebuild instead of an error.
+sub CheckQvdField(vCheckQvd, vCheckField)
+    let vQvdHasField = 0;
+    for vFi = 1 to QvdNoOfFields('$(vCheckQvd)')
+        if QvdFieldName('$(vCheckQvd)', $(vFi)) = '$(vCheckField)' then
+            let vQvdHasField = 1;
+        end if
+    next vFi
+end sub
+
+// Helper for the feedback / citation extracts (7b, 7c): reads only the next-page link of the AI messages
+// page in vParams and sets vParams / vNextURLRows. Used when a page could not be read with the feedback or
+// citation nodes (a page that has none of them can make that query fail).
+// The read is tried up to 3 times. If it still fails, the paging stops here and vExtractComplete is set to 0,
+// so the calling extract keeps its previous QVD instead of storing a partial result.
+sub GetAIMessagesNextPage
+    let vNextURLRows = 0;
+
+    for vPgTry = 1 to 3
+        set ErrorMode = 0;
+
+        RestConnectorMasterTable:
+        SQL SELECT
+            "__KEY_root",
+            (SELECT
+                "__KEY_links",
+                "__FK_links",
+                (SELECT
+                    "href" AS "href_pg_next",
+                    "__FK_next"
+                FROM "next" FK "__FK_next")
+            FROM "links" PK "__KEY_links" FK "__FK_links")
+        FROM JSON (wrap on) "root" PK "__KEY_root"
+            WITH CONNECTION (
+                URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
+        );
+
+        set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vPgTry) < 3 then
+            trace Next-page read failed (attempt $(vPgTry) of 3), retrying: $(vParams);
+            sleep 2000;
+        end if
+    next vPgTry
+
+    if IsNull(TableNumber('RestConnectorMasterTable')) then
+        let vExtractComplete = 0;
+        trace *** WARNING: could not read AI messages page ($(vParams)) after 3 attempts, stopping this extract here and keeping the previous QVD. ***;
+    else
+        if FieldNumber('href_pg_next','RestConnectorMasterTable') > 0 then
+            NextURL:
+            LOAD
+                [href_pg_next] as NextURL
+            RESIDENT RestConnectorMasterTable
+            where len([href_pg_next])>0;
+
+            if not IsNull(TableNumber('NextURL')) then
+                let vNextURLRows = alt(NoOfRows('NextURL'),0);
+                if $(vNextURLRows) > 0 then
+                    let vParams = SubField(Peek('NextURL',0,'NextURL'),'?',-1);
+                end if
+                drop table NextURL;
+            end if
+        end if
+        drop table RestConnectorMasterTable;
+    end if
+end sub
+
+// Helper for the legacy Answers extract (8): reads the next-page link (field vNextField) from the current
+// RestConnectorMasterTable. If there is one, and it differs from the current page, vLegacyParams is set to
+// its query string and vLegacyNextRows to 1; otherwise vLegacyNextRows is 0 (last page).
+sub GetLegacyNextPage(vNextField)
+    let vLegacyNextRows = 0;
+    if FieldNumber('$(vNextField)','RestConnectorMasterTable') > 0 then
+        LegacyNextURL:
+        NoConcatenate LOAD
+            [$(vNextField)]		as LegacyNextURL
+        RESIDENT RestConnectorMasterTable
+        where len([$(vNextField)]) > 0;
+
+        if not IsNull(TableNumber('LegacyNextURL')) then
+            if alt(NoOfRows('LegacyNextURL'),0) > 0 then
+                let vLegacyNewParams = SubField(Peek('LegacyNextURL',0,'LegacyNextURL'),'?',-1);
+                // guard against a next link that points at the same page (would loop forever)
+                if len('$(vLegacyNewParams)') > 0 and '$(vLegacyNewParams)' <> '$(vLegacyParams)' then
+                    let vLegacyParams = '$(vLegacyNewParams)';
+                    let vLegacyNextRows = 1;
+                end if
+            end if
+            drop table LegacyNextURL;
+        end if
+    end if
+end sub
 
 
 /*
@@ -141,12 +383,15 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersMessages.qvd]
                     (qvd);
 					let vAnswersQuestionsQVD_MaxTimestamp = date(peek('max_date_time',0,'answers_max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'answers_max_date_time'),'hh:mm:ss')&'Z';
+                    let vAnswersQuestionsQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
                     	drop table answers_max_date_time;
                 elseif $(vAnswersQuestionsQVD_Exists) = 0 then
-                	let vAnswersQuestionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vAnswersQuestionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vAnswersQuestionsQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vAnswersQuestionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vAnswersQuestionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vAnswersQuestionsQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
     end if
     
 //incremental variables for Qlik Answers (Answers)
@@ -164,12 +409,15 @@ let vTableRowCount								= 0;
                     (qvd)
                     	where [%SourceType] = 'Normal';
 					let vAnswersQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vAnswersQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQVD_MaxTimestamp,':','%3A')&'%22';
                     	drop table max_date_time;
                 elseif $(vAnswersQVD_Exists) = 0 then
-                	let vAnswersQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vAnswersQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vAnswersQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQVD_MaxTimestamp,':','%3A')&'%22';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vAnswersQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vAnswersQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vAnswersQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQVD_MaxTimestamp,':','%3A')&'%22';
     end if    
     
     
@@ -187,12 +435,15 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersAudit.qvd]
                     (qvd);
 					let vAnswersLegacyAnswersAuditQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vAnswersLegacyAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersLegacyAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                     	drop table max_date_time;
                 elseif $(vAnswersLegacyAnswersAuditQVD_Exists) = 0 then
-                	let vAnswersLegacyAnswersAuditQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vAnswersLegacyAnswersAuditQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vAnswersLegacyAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersLegacyAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vAnswersLegacyAnswersAuditQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vAnswersLegacyAnswersAuditQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vAnswersLegacyAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersLegacyAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
     end if    
     
 //incremental variables for Qlik Answers (Audit)
@@ -209,12 +460,15 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_AnswersAudit.qvd]
                     (qvd);
 					let vAnswersAuditQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                     	drop table max_date_time;
                 elseif $(vAnswersAuditQVD_Exists) = 0 then
-                	let vAnswersAuditQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vAnswersAuditQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vAnswersAuditQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vAnswersAuditQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
     end if    
     
 //incremental variables for Qlik Answers (Legacy Questions)
@@ -231,12 +485,15 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyQuestionsAndAnswers.qvd]
                     (qvd);
 					let vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vAnswersLegacyAnswersQuestionsQVD_DateFilter = '?filter=createdAt%20ge%20%22'&replace(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
                     	drop table max_date_time;
                 elseif $(vAnswersLegacyAnswersQuestionsQVD_Exists) = 0 then
-                	let vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vAnswersLegacyAnswersQuestionsQVD_DateFilter = '?filter=createdAt%20ge%20%22'&replace(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vAnswersLegacyAnswersQuestionsQVD_DateFilter = '?filter=createdAt%20ge%20%22'&replace(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
     end if 
     
 //incremental variables for Qlik Answers (Legacy Questions)
@@ -271,12 +528,15 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_MCPexecutions.qvd]
                     (qvd);
 					let vMCPExecutionsQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vMCPExecutions_DateFilter = '&eventTime='&vMCPExecutionsQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                     	drop table max_date_time;
                 elseif $(vMCPExecutionsQVD_Exists) = 0 then
-                	let vMCPExecutionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vMCPExecutionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vMCPExecutions_DateFilter = '&eventTime='&vMCPExecutionsQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vMCPExecutionsQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+    	let vMCPExecutionsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vMCPExecutions_DateFilter = '&eventTime='&vMCPExecutionsQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
     end if
     
 //incremental variables for MCP Aggr (Audit endpoint)
@@ -293,14 +553,99 @@ let vTableRowCount								= 0;
                     FROM [$(vQVDFullPath)ai_monitoring_Extract_MCPaggr.qvd]
                     (qvd);
 					let vMCPAggrQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                    let vMCPAggr_DateFilter = '&eventTime='&vMCPAggrQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                     	drop table max_date_time;
                 elseif $(vMCPAggrQVD_Exists) = 0 then
-                	let vMCPAggrQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
+                	let vMCPAggrQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+                    let vMCPAggr_DateFilter = '&eventTime='&vMCPAggrQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
                 end if
     elseif $(vIncrementalMode)= 0 then
-    	let vMCPAggrQVD_MaxTimestamp = date(floor(monthstart(now(),-2)),'YYYY-MM-DD')&'T00:00:00Z';
-    end if    
+    	let vMCPAggrQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+        let vMCPAggr_DateFilter = '&eventTime='&vMCPAggrQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
+    end if
 
+//incremental variables for Qlik Answers (Feedback)
+// window start = day of the newest stored answer minus vFeedbackLookbackDays, so late votes are picked up
+	let vAnswersFeedbackQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+	let vAnswersFeedbackQVD_WindowStart  = 0;
+	if $(vIncrementalMode)=1 then
+    	let vAnswersFeedbackQVD_Exists =
+        	if(filesize('$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd') > 0
+            	and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd') > 0
+                    	,1
+                        ,0);
+        	if $(vAnswersFeedbackQVD_Exists) = 1 then
+            	call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd','%DateTime_Feedback');
+                let vAnswersFeedbackQVD_Exists = $(vQvdHasField);
+            end if
+            if $(vAnswersFeedbackQVD_Exists) = 1 then
+            	feedback_max_date_time:
+                LOAD
+                    floor(max(%DateTime_Feedback)) - $(vFeedbackLookbackDays)	as max_date_time
+                FROM [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd]
+                (qvd);
+                let vAnswersFeedbackQVD_WindowStart = peek('max_date_time',0,'feedback_max_date_time');
+                let vAnswersFeedbackQVD_MaxTimestamp = date($(vAnswersFeedbackQVD_WindowStart),'YYYY-MM-DD')&'T00:00:00Z';
+                drop table feedback_max_date_time;
+            end if
+    end if
+
+//incremental variables for Qlik Answers (Knowledge base document citations)
+// same default window as the other message extracts: citations are only kept for questions that are in the Fact table
+	let vAnswersCitationsQVD_MaxTimestamp = '$(vu_initial_date)'&'T00:00:00Z';
+	if $(vIncrementalMode)=1 then
+    	let vAnswersCitationsQVD_Exists =
+        	if(filesize('$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd') > 0
+            	and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd') > 0
+                    	,1
+                        ,0);
+        	// the citations QVD must carry the question key (__KEY_thread_message_concat), otherwise rebuild it
+        	if $(vAnswersCitationsQVD_Exists) = 1 then
+            	call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd','%DateTime_Citations');
+                let vAnswersCitationsQVD_Exists = $(vQvdHasField);
+            end if
+        	if $(vAnswersCitationsQVD_Exists) = 1 then
+            	call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd','__KEY_thread_message_concat');
+                let vAnswersCitationsQVD_Exists = $(vQvdHasField);
+            end if
+            if $(vAnswersCitationsQVD_Exists) = 1 then
+            	max_date_time:
+                LOAD
+                    max(%DateTime_Citations) as max_date_time
+                FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd]
+                (qvd);
+                let vAnswersCitationsQVD_MaxTimestamp = date(peek('max_date_time',0,'max_date_time'),'YYYY-MM-DD')&'T'&time(peek('max_date_time',0,'max_date_time'),'hh:mm:ss')&'Z';
+                drop table max_date_time;
+            end if
+    end if
+
+//incremental variables for Qlik Answers (Legacy) feedback and citations
+// both are read with the legacy interactions in extract step 8, so they share its date window (see there)
+	if $(vIncrementalMode)=1 then
+    	let vLegacyFeedbackQVD_Exists =
+        	if(filesize('$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd') > 0
+            	and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd') > 0
+                    	,1
+                        ,0);
+    	let vLegacyCitationsQVD_Exists =
+        	if(filesize('$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd') > 0
+            	and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd') > 0
+                    	,1
+                        ,0);
+    end if
+
+//incremental variables for Knowledge base document inventory (per knowledge base, see extract step 7d)
+	if $(vIncrementalMode)=1 then
+    	let vKBDocumentsQVD_Exists =
+        	if(filesize('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+            	and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+                    	,1
+                        ,0);
+        	if $(vKBDocumentsQVD_Exists) = 1 then
+            	call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd','%DateTime_KBDocs');
+                let vKBDocumentsQVD_Exists = $(vQvdHasField);
+            end if
+    end if
 
 
 ///$tab Tenant Info and Initial Checks
@@ -333,7 +678,12 @@ let vTableRowCount								= 0;
         trace Exiting Script, this monitoring app requires Cross Region Inference to be enabled in your tenant.;
         trace .......................................;
         trace .......................................;
-        exit script    
+        	if vu_multi_tenant_enabled = 1 then
+                call multiTenantLogic;
+                exit script;
+            else
+                exit script;
+            end if   
     end if 
 /* using /licenses/overview endpoint to get license number and
 		capability bank id
@@ -431,6 +781,7 @@ drop table license_and_capability_bank_id;
 //
 //	Check record count for agentic answers messages
 //
+
     RestConnectorMasterTable:
     SQL SELECT 
         "__KEY_root",
@@ -439,7 +790,7 @@ drop table license_and_capability_bank_id;
         FROM "data" PK "__KEY_data" FK "__FK_data")  
     FROM JSON (wrap on) "root" PK "__KEY_root"
         WITH CONNECTION (
-            URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?limit=100"
+            URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?limit=100$(vAnswersQuestionsQVD_DateFilter)"
     );
     [tmp]:
     LOAD	
@@ -466,7 +817,7 @@ drop table license_and_capability_bank_id;
         FROM "data" PK "__KEY_data" FK "__FK_data")
     FROM JSON (wrap on) "root" PK "__KEY_root"
        WITH CONNECTION (
-       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistant&eventType=com.qlik.v1.assistant.queryexecuted"
+       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistant&eventType=com.qlik.v1.assistant.queryexecuted$(vAnswersLegacyAnswersAuditQVD_DateFilter)"
     );
     [tmp]:
     LOAD	
@@ -494,7 +845,7 @@ drop table license_and_capability_bank_id;
         FROM "data" PK "__KEY_data" FK "__FK_data")
     FROM JSON (wrap on) "root" PK "__KEY_root"
        WITH CONNECTION (
-       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistants-gateway&eventType=com.qlik.v1.thread.message.created"
+       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistants-gateway&eventType=com.qlik.v1.thread.message.created$(vAnswersAuditQVD_DateFilter)"
     );
     [tmp]:
     LOAD	
@@ -522,7 +873,7 @@ drop table license_and_capability_bank_id;
         FROM "data" PK "__KEY_data" FK "__FK_data")
     FROM JSON (wrap on) "root" PK "__KEY_root"
     WITH CONNECTION (
-         URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&eventType=com.qlik.ai.mcp.tool.calls.aggregated"
+         URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&eventType=com.qlik.ai.mcp.tool.calls.aggregated$(vMCPAggr_DateFilter)"
       );
     [tmp]:
     LOAD	
@@ -539,6 +890,7 @@ drop table license_and_capability_bank_id;
     let vDataExists_MCPAuditData = alt(peek('recordCount',0,'MCPAuditData_recordCheck'),0);
     drop table MCPAuditData_recordCheck;
     
+
 ///$tab Extract QVDs
 /*
 	1. Users QVD
@@ -1283,9 +1635,6 @@ drop table kb_tmp;
 /*
 	7. Agentic messages QVD
 */
-
-
-let vAnswersQuestionsQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
 trace vAnswersQuestionsQVD_DateFilter = $(vAnswersQuestionsQVD_DateFilter);
 
     Messages_tmp1:
@@ -1684,12 +2033,593 @@ drop table assistant_id_to_application_id_map;
 
 
 
+/*
+	7b. Agentic answer feedback QVD (thumbs up/down)
+    Feedback is an array on the AI message: [{id, vote, comment, reason, reviewStatus, createdAt, updatedAt}].
+    Each row carries __KEY_thread_message_concat (tenant|thread|human message id) = the question it was given on.
+    Incremental: users can vote after the message was first extracted, so each reload re-reads AI messages from
+    (newest stored answer - vFeedbackLookbackDays) onward and keeps older rows from the previous QVD.
+    Multi-tenant: every row carries [Tenant Name] / [Tenant ID] and all ids are prefixed with the tenant id.
+*/
+if $(vDataExists_AgenticAnswersMessages) > 0 then
+
+let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersFeedbackQVD_MaxTimestamp)',':','%3A') & '%22';
+trace vFeedback params = $(vParams);
+
+    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    let vExtractComplete = 1;
+
+    Feedback_tmp1:
+    load * inline [placeholderFeedback];
+
+    Do
+        let vNextURLRows = 0;
+
+        // a page without any feedback has no "feedback" node, which can make this query fail:
+        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
+        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        for vFbTry = 1 to 3
+        set ErrorMode = 0;
+
+        RestConnectorMasterTable:
+        SQL SELECT
+            "__KEY_root",
+            (SELECT
+                "id" AS "fb_message_id",
+                "threadId" AS "fb_thread_id",
+                "humanMessageId" AS "fb_human_message_id",
+                "createdAt" AS "fb_message_created",
+                "__KEY_data",
+                "__FK_data",
+                (SELECT
+                    "id" AS "fb_id",
+                    "vote" AS "fb_vote",
+                    "comment" AS "fb_comment",
+                    "reason" AS "fb_reason",
+                    "reviewStatus" AS "fb_review_status",
+                    "createdAt" AS "fb_created",
+                    "__FK_feedback"
+                FROM "feedback" FK "__FK_feedback")
+            FROM "data" PK "__KEY_data" FK "__FK_data"),
+            (SELECT
+                "__KEY_links",
+                "__FK_links",
+                (SELECT
+                    "href" AS "href_fb_next",
+                    "__FK_next"
+                FROM "next" FK "__FK_next")
+            FROM "links" PK "__KEY_links" FK "__FK_links")
+        FROM JSON (wrap on) "root" PK "__KEY_root"
+            WITH CONNECTION (
+                URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
+        );
+
+        // capture before anything else resets it; ';' would end the trace statement early
+        let vFbError = replace(ScriptErrorDetails, ';', ',');
+        set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vFbTry) < 3 then
+            trace Extract step 7b: feedback query failed (attempt $(vFbTry) of 3), retrying. Error: $(vFbError);
+            sleep 2000;
+        end if
+        next vFbTry
+
+        if IsNull(TableNumber('RestConnectorMasterTable')) then
+
+            call GetAIMessagesNextPage;
+
+        else
+
+            if FieldNumber('fb_id','RestConnectorMasterTable') > 0 then
+
+                Feedback_page:
+                LOAD
+                    '$(vTenantName)'						as [Tenant Name],
+                    '$(vTenantId)'							as [Tenant ID],
+                    '$(vTenantId)|'&[fb_id]					as [Feedback Id],
+                    [fb_vote]								as [Feedback Vote],
+                    [fb_comment]							as [Feedback Comment],
+                    [fb_reason]								as [Feedback Reason],
+                    [fb_review_status]						as [Feedback Review Status],
+                    timestamp(alt([fb_created], timestamp#(left([fb_created],19),'YYYY-MM-DDThh:mm:ss')))
+                                                            as [Feedback DateTime],
+                    [__FK_feedback]							as [__KEY_data_fb]
+                RESIDENT RestConnectorMasterTable
+                WHERE NOT IsNull([__FK_feedback]) and len([fb_id]) > 0;
+
+                if alt(NoOfRows('Feedback_page'),0) > 0 then
+
+                    // the question (human message) the answer belongs to
+                    left join (Feedback_page)
+                    LOAD
+                        '$(vTenantId)|'&[fb_thread_id]&'|'&[fb_human_message_id]	as __KEY_thread_message_concat,
+                        '$(vTenantId)|'&[fb_message_id]				as [Feedback AI Message Id],
+                        timestamp(alt([fb_message_created], timestamp#(left([fb_message_created],19),'YYYY-MM-DDThh:mm:ss')))
+                                                                    as %DateTime_Feedback,
+                        [__KEY_data]								as [__KEY_data_fb]
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_data]);
+
+                    drop field __KEY_data_fb from Feedback_page;
+
+                    concatenate (Feedback_tmp1)
+                    load * resident Feedback_page;
+
+                end if
+                if not IsNull(TableNumber('Feedback_page')) then
+                    drop table Feedback_page;
+                end if
+
+            end if
+
+            if FieldNumber('href_fb_next','RestConnectorMasterTable') > 0 then
+                NextURL:
+                LOAD
+                    [href_fb_next] as NextURL
+                RESIDENT RestConnectorMasterTable
+                where len([href_fb_next])>0;
+
+                if not IsNull(TableNumber('NextURL')) then
+                    let vNextURLRows = alt(NoOfRows('NextURL'),0);
+                    if $(vNextURLRows) > 0 then
+                        let vParams = SubField(Peek('NextURL',0,'NextURL'),'?',-1);
+                    end if
+                    drop table NextURL;
+                end if
+            end if
+
+            DROP TABLE RestConnectorMasterTable;
+
+        end if
+
+    Loop While $(vNextURLRows)>0;
+
+    if $(vExtractComplete) = 1 then
+
+    // Incremental: keep stored feedback from before the re-read window.
+    // Rows inside the window are replaced by the fresh pull, so changed or removed votes do not linger.
+    if $(vAnswersFeedbackQVD_Exists) = 1 then
+        if FieldNumber('Feedback Id','Feedback_tmp1') > 0 then
+            concatenate (Feedback_tmp1)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd] (qvd)
+            where not Exists([Feedback Id])
+              and %DateTime_Feedback < $(vAnswersFeedbackQVD_WindowStart);
+        else
+            concatenate (Feedback_tmp1)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd] (qvd)
+            where %DateTime_Feedback < $(vAnswersFeedbackQVD_WindowStart);
+        end if
+    end if
+
+let vTableRowCount = 0;
+let vTableRowCount = alt(NoOfRows('Feedback_tmp1'),0);
+
+trace === Extract step 7b, Agentic Feedback table - $(vTableRowCount) rows. ===;
+
+if $(vTableRowCount) > 0 then
+    drop field placeholderFeedback from Feedback_tmp1;
+    store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
+end if
+
+    else
+        // a page could not be read, so the pull is partial: storing it would delete the stored votes inside the window
+        trace *** WARNING: Extract step 7b, Agentic Feedback: extract incomplete, previous QVD kept unchanged. ***;
+    end if
+drop table Feedback_tmp1;
+
+else
+    trace === Extract step 7b, Agentic Feedback: no agentic messages on this tenant, skipping ===;
+end if
+
+
+
+
+/*
+	7c. Knowledge base document citations QVD
+    An AI answer that used a knowledge base lists it in metadata.sources[]
+    as {type:"knowledgebase", knowledgebaseId, path, reason, documents[{documentId, datasourceId, source, chunks}]}.
+    (metadata.citations[] only holds text ranges + a sourceIndex into metadata.sources[], so it is not read.
+    Older answers used content[].card.citations[].sources[]; that format is no longer read.)
+    The same document can appear in several sources entries (one per chunk group): load distinct keeps
+    one row per AI message + cited document. Each row carries __KEY_thread_message_concat
+    (tenant|thread|human message id), so every citation is tied to the question it answered.
+    Incremental: reads AI messages created since the newest stored citation;
+    messages re-read are replaced, older rows come from the previous QVD.
+    Multi-tenant: [Tenant Name] / [Tenant ID] on every row, ids prefixed with the tenant id.
+*/
+if $(vDataExists_AgenticAnswersMessages) > 0 then
+
+let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersCitationsQVD_MaxTimestamp)',':','%3A') & '%22';
+trace vCitations params = $(vParams);
+
+    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    let vExtractComplete = 1;
+
+    Citations_tmp1:
+    load * inline [placeholderCitation];
+
+    Do
+        let vNextURLRows = 0;
+
+        // a page without any citation has no "metadata.sources" node, which can make this query fail:
+        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
+        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        for vCitTry = 1 to 3
+        set ErrorMode = 0;
+
+        RestConnectorMasterTable:
+        SQL SELECT
+            "__KEY_root",
+            (SELECT
+                "id" AS "cit_message_id",
+                "threadId" AS "cit_thread_id",
+                "humanMessageId" AS "cit_human_message_id",
+                "createdAt" AS "cit_created",
+                "__KEY_data",
+                "__FK_data",
+                (SELECT
+                    "__KEY_metadata",
+                    "__FK_metadata",
+                    (SELECT
+                        "type" AS "cit_source_type",
+                        "knowledgebaseId" AS "cit_kb_id",
+                        "__KEY_sources",
+                        "__FK_sources",
+                        (SELECT
+                            "documentId" AS "cit_doc_id",
+                            "datasourceId" AS "cit_datasource_id",
+                            "source" AS "cit_doc_name",
+                            "__FK_documents"
+                        FROM "documents" FK "__FK_documents")
+                    FROM "sources" PK "__KEY_sources" FK "__FK_sources")
+                FROM "metadata" PK "__KEY_metadata" FK "__FK_metadata")
+            FROM "data" PK "__KEY_data" FK "__FK_data"),
+            (SELECT
+                "__KEY_links",
+                "__FK_links",
+                (SELECT
+                    "href" AS "href_cit_next",
+                    "__FK_next"
+                FROM "next" FK "__FK_next")
+            FROM "links" PK "__KEY_links" FK "__FK_links")
+        FROM JSON (wrap on) "root" PK "__KEY_root"
+            WITH CONNECTION (
+                URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
+        );
+
+        // capture before anything else resets it; ';' would end the trace statement early
+        let vCitError = replace(ScriptErrorDetails, ';', ',');
+        set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vCitTry) < 3 then
+            trace Extract step 7c: citations query failed (attempt $(vCitTry) of 3), retrying. Error: $(vCitError);
+            sleep 2000;
+        end if
+        next vCitTry
+
+        if IsNull(TableNumber('RestConnectorMasterTable')) then
+
+            // expected on a page without citations; anything else (timeout, rate limit, schema) shows here
+            trace Extract step 7c: citations query failed for this page ($(vParams)), paging past it. Error: $(vCitError);
+            call GetAIMessagesNextPage;
+
+        else
+
+            if FieldNumber('cit_doc_name','RestConnectorMasterTable') > 0 then
+
+                // walk documents -> sources -> metadata -> message
+                Citations_page:
+                LOAD
+                    [cit_doc_id],
+                    [cit_datasource_id],
+                    [cit_doc_name],
+                    [__FK_documents]		as [__KEY_sources]
+                RESIDENT RestConnectorMasterTable
+                WHERE NOT IsNull([__FK_documents]) and len([cit_doc_name]) > 0;
+
+                if alt(NoOfRows('Citations_page'),0) > 0 then
+
+                    // knowledge base sources only (other source types carry no knowledgebaseId)
+                    left join (Citations_page)
+                    LOAD [__KEY_sources], [cit_kb_id], [__FK_sources] as [__KEY_metadata]
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_sources])
+                      and (len([cit_source_type]) = 0 or lower([cit_source_type]) = 'knowledgebase');
+
+                    left join (Citations_page)
+                    LOAD [__KEY_metadata], [__FK_metadata] as [__KEY_data]
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_metadata]);
+
+                    left join (Citations_page)
+                    LOAD [__KEY_data], [cit_message_id], [cit_thread_id], [cit_human_message_id], [cit_created]
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_data]);
+
+                    concatenate (Citations_tmp1)
+                    load distinct
+                        '$(vTenantName)'			as [Tenant Name],
+                        '$(vTenantId)'				as [Tenant ID],
+                        '$(vTenantId)|'&[cit_thread_id]&'|'&[cit_human_message_id]
+                                                    as __KEY_thread_message_concat,
+                        '$(vTenantId)|'&[cit_message_id]	as [cit_message_id],
+                        [cit_created],
+                        timestamp(alt(num([cit_created]), timestamp#(left([cit_created],19),'YYYY-MM-DDThh:mm:ss')))
+                                                    as %DateTime_Citations,
+                        '$(vTenantId)|'&[cit_kb_id]	as [cit_kb_id],
+                        [cit_doc_id],
+                        [cit_datasource_id],
+                        [cit_doc_name]
+                    resident Citations_page
+                    where len([cit_kb_id]) > 0 and len([cit_human_message_id]) > 0;
+
+                end if
+                if not IsNull(TableNumber('Citations_page')) then
+                    drop table Citations_page;
+                end if
+
+            end if
+
+            if FieldNumber('href_cit_next','RestConnectorMasterTable') > 0 then
+                NextURL:
+                LOAD
+                    [href_cit_next] as NextURL
+                RESIDENT RestConnectorMasterTable
+                where len([href_cit_next])>0;
+
+                if not IsNull(TableNumber('NextURL')) then
+                    let vNextURLRows = alt(NoOfRows('NextURL'),0);
+                    if $(vNextURLRows) > 0 then
+                        let vParams = SubField(Peek('NextURL',0,'NextURL'),'?',-1);
+                    end if
+                    drop table NextURL;
+                end if
+            end if
+
+            DROP TABLE RestConnectorMasterTable;
+
+        end if
+
+    Loop While $(vNextURLRows)>0;
+
+    if $(vExtractComplete) = 1 then
+
+    if $(vAnswersCitationsQVD_Exists) = 1 then
+        if FieldNumber('cit_message_id','Citations_tmp1') > 0 then
+            Citations_FreshIds_tmp:
+                NoConcatenate LOAD DISTINCT 
+                cit_message_id as cit_fresh_message_id
+            RESIDENT Citations_tmp1;
+
+            concatenate (Citations_tmp1)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd] (qvd)
+            where not Exists(cit_fresh_message_id, cit_message_id);
+            drop table Citations_FreshIds_tmp;
+        else
+            concatenate (Citations_tmp1)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd] (qvd);
+        end if
+    end if
+
+let vTableRowCount = 0;
+let vTableRowCount = alt(NoOfRows('Citations_tmp1'),0);
+
+trace === Extract step 7c, KB document citations - $(vTableRowCount) rows. ===;
+
+if $(vTableRowCount) > 0 then
+    drop field placeholderCitation from Citations_tmp1;
+    store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
+end if
+
+    else
+        // a page could not be read: storing the partial pull would move the citation watermark past unread messages
+        trace *** WARNING: Extract step 7c, KB document citations: extract incomplete, previous QVD kept unchanged so the next reload re-reads from the same watermark. ***;
+    end if
+drop table Citations_tmp1;
+
+else
+    trace === Extract step 7c, KB document citations: no agentic messages on this tenant, skipping ===;
+end if
+
+
+
+
+/*
+	7d. Knowledge base document inventory QVD
+    GET /api/v1/knowledgebases/{id}/documents per knowledge base: {documents:[{source, size, lastIndexed, lastModified, explicitPages}]}.
+    The endpoint has no date filter, so incremental works per knowledge base: a KB is only re-read when it has never
+    been read, or its lastIndexedAt (from the Knowledgebases extract) is newer than the time it was last read.
+    Rows of unchanged KBs come from the previous QVD; rows of deleted KBs are dropped.
+    The endpoint sometimes fails under load, so each call is tried twice; a KB that fails keeps its previous rows
+    and is counted, not fatal.
+    Multi-tenant: [Tenant Name] / [Tenant ID] on every row, kb_id is prefixed with the tenant id.
+*/
+if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
+
+// all knowledge bases of this tenant
+KB_Ids_tmp:
+LOAD DISTINCT
+    SubField(id,'|',-1)		as kb_loop_id,
+    id						as kb_full_id,
+    alt(num(lastIndexedAt), timestamp#(left(lastIndexedAt,19),'YYYY-MM-DDThh:mm:ss'))
+                            as kb_last_indexed
+FROM [$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd](qvd)
+where len(id) > 0;
+
+// knowledge bases to read this reload
+KB_Refresh_tmp:
+NoConcatenate
+LOAD kb_loop_id as kb_refresh_loop_id RESIDENT KB_Ids_tmp WHERE 1=0;
+
+if $(vKBDocumentsQVD_Exists) = 1 then
+
+    // when each KB was last read
+    Map_KB_LastRead:
+    MAPPING LOAD
+        kb_id,
+        max(%DateTime_KBDocs)
+    FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd)
+    group by kb_id;
+
+    concatenate (KB_Refresh_tmp)
+    LOAD kb_loop_id as kb_refresh_loop_id
+    RESIDENT KB_Ids_tmp
+    WHERE alt(kb_last_indexed,0) > ApplyMap('Map_KB_LastRead', kb_full_id, -1);
+
+    //drop table Map_KB_LastRead;
+
+else
+
+    concatenate (KB_Refresh_tmp)
+    LOAD kb_loop_id as kb_refresh_loop_id RESIDENT KB_Ids_tmp;
+
+end if
+
+KB_Docs_tmp1:
+load * inline [placeholderKBDoc];
+
+KB_Refreshed_tmp:
+load * inline [kb_refreshed_id];
+
+let vKBCount = alt(NoOfRows('KB_Refresh_tmp'),0);
+let vKBTotal = alt(NoOfRows('KB_Ids_tmp'),0);
+let vKBDocErrors = 0;
+set ErrorMode = 0;
+
+for vKBi = 0 to $(vKBCount)-1
+
+    let vKBLoopId = Peek('kb_refresh_loop_id', $(vKBi), 'KB_Refresh_tmp');
+    // taken before the call so an index that finishes during the call is picked up next reload
+    let vKBPullTime = num(now(1),'0.000000');
+
+    for vKBTry = 1 to 2
+
+        RestConnectorMasterTable:
+        SQL SELECT
+            "__KEY_root",
+            (SELECT
+                "source" AS "doc_name",
+                "size" AS "doc_size",
+                "lastIndexed" AS "doc_last_indexed",
+                "lastModified" AS "doc_last_modified",
+                "explicitPages" AS "doc_pages",
+                "__FK_documents"
+            FROM "documents" FK "__FK_documents")
+        FROM JSON (wrap on) "root" PK "__KEY_root"
+            WITH CONNECTION (
+                URL "https://$(vTenantName)/api/v1/knowledgebases/$(vKBLoopId)/documents"
+        );
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        sleep 2000;
+
+    next vKBTry
+
+    if not IsNull(TableNumber('RestConnectorMasterTable')) then
+
+        KB_Docs_page:
+        LOAD
+            '$(vTenantName)'			as [Tenant Name],
+            '$(vTenantId)'				as [Tenant ID],
+            '$(vTenantId)|$(vKBLoopId)'	as kb_id,
+            [doc_name],
+            [doc_size],
+            [doc_last_indexed],
+            [doc_last_modified],
+            [doc_pages],
+            $(vKBPullTime)				as %DateTime_KBDocs
+        RESIDENT RestConnectorMasterTable
+        WHERE NOT IsNull([__FK_documents]) and len([doc_name]) > 0;
+
+        if not IsNull(TableNumber('KB_Docs_page')) then
+            concatenate (KB_Docs_tmp1)
+            load * resident KB_Docs_page;
+            drop table KB_Docs_page;
+        end if
+
+        // remember the read succeeded (a KB can legitimately have no documents)
+        concatenate (KB_Refreshed_tmp)
+        load '$(vTenantId)|$(vKBLoopId)' as kb_refreshed_id autogenerate(1);
+
+        drop table RestConnectorMasterTable;
+
+    else
+        let vKBDocErrors = $(vKBDocErrors) + 1;
+        trace KB documents call failed twice for $(vKBLoopId);
+    end if
+
+next vKBi
+
+set ErrorMode = 1;
+
+// Incremental: keep rows of knowledge bases that still exist and were not successfully re-read this reload
+if $(vKBDocumentsQVD_Exists) = 1 then
+    concatenate (KB_Docs_tmp1)
+    LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd] (qvd)
+    where Exists(kb_full_id, kb_id) and not Exists(kb_refreshed_id, kb_id);
+end if
+
+drop tables KB_Ids_tmp, KB_Refresh_tmp, KB_Refreshed_tmp;
+
+let vTableRowCount = 0;
+let vTableRowCount = alt(NoOfRows('KB_Docs_tmp1'),0);
+
+trace === Extract step 7d, KB document inventory - $(vTableRowCount) rows, $(vKBCount) of $(vKBTotal) knowledge bases read, $(vKBDocErrors) failed. ===;
+
+if $(vTableRowCount) > 0 then
+    drop field placeholderKBDoc from KB_Docs_tmp1;
+    store KB_Docs_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
+end if
+drop table KB_Docs_tmp1;
+
+else
+    trace === Extract step 7d, KB document inventory: no knowledge bases on this tenant, skipping ===;
+end if
+
+
+
+
 
 /*
 	8. Legacy Answers messages and answers QVD
-*/   
-let vAnswersLegacyAnswersQuestionsQVD_DateFilter = '?filter=createdAt%20ge%20%22'&replace(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp,':','%3A')&'%22';
+    + Legacy Answers feedback QVD and Legacy Answers KB document citations QVD
+    One pass per legacy assistant: /threads (all pages), then /interactions (all pages), following
+    links.next.href (vLegacyPageLimit rows per page, see GetLegacyNextPage). Each interaction carries
+      feedback	{id, vote, comment, reason, reviewStatus, reviewerId}		(object, one per answer)
+      sources[]	{knowledgebaseId, datasourceId, documentId, source, chunks}	(one per cited document)
+    so feedback and citations are read from the same /interactions call as the questions, not with extra calls.
+    Both QVDs have the same fields as their Qlik Answers counterparts (7b / 7c) and the same question key
+    (tenant|thread|interaction id), so the Fact table and Dimensions combine them.
+    Legacy feedback has no date of its own: [Feedback DateTime] is the interaction's updatedAt.
+    Incremental: interactions re-read in this window replace their stored feedback / citations,
+    the others come from the previous QVDs.
+*/
 trace vAnswersLegacyAnswersQuestionsQVD_DateFilter = $(vAnswersLegacyAnswersQuestionsQVD_DateFilter);
+
+// the interactions call also brings feedback and citations: until both of their QVDs exist, it reads the
+// default window (start of the month two months ago), so feedback / citations on questions already in the
+// questions QVD are picked up too. The questions themselves are unaffected: they still come only from the
+// threads read with the filter above.
+if $(vLegacyFeedbackQVD_Exists) = 1 and $(vLegacyCitationsQVD_Exists) = 1 then
+	let vLegacyInteractions_DateFilter = '$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)';
+else
+	//let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22$(vu_initial_date)T00%3A00%3A00Z%22';
+    let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22' & date(floor(timestamp#('$(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp)','YYYY-MM-DDThh:mm:ssZ')) - $(vFeedbackLookbackDays),'YYYY-MM-DD') & 'T00%3A00%3A00Z%22';
+end if
+trace vLegacyInteractions_DateFilter = $(vLegacyInteractions_DateFilter);
+
+// /threads and /interactions are read page by page (links.next.href), vLegacyPageLimit rows per page
+SET vLegacyPageLimit = 100;
+let vLegacyThreadsParamsStart		= 'limit=$(vLegacyPageLimit)&' & mid('$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)', 2);
+let vLegacyInteractionsParamsStart	= 'limit=$(vLegacyPageLimit)&' & mid('$(vLegacyInteractions_DateFilter)', 2);
 
 Set vParams = 'limit=100';
 
@@ -1747,45 +2677,106 @@ if $(vDataExists_LegacyAssistant) > 0 then
         load * inline [
         __PH_legacy_messages
         ];
-    
+
+        // feedback / citations of all assistants, and every interaction read (for the incremental replace)
+        legacy_feedback_tmp:
+        load * inline [
+        __PH_legacy_feedback
+        ];
+        legacy_citations_tmp:
+        load * inline [
+        __PH_legacy_citations
+        ];
+        legacy_reread_tmp:
+        load * inline [
+        legacy_reread_msg_id
+        ];
+
         for i = 0 to $(vCountOfAssistants)
 
           let vAssistantId = subfield(peek('Assistant Id',$(i),'legacy_assistants_tmp'),'|',2);
 
-            RestConnectorMasterTable:
-            SQL SELECT 
-                "__KEY_root",
-                (SELECT 
-                    "id",
-                    "ownerId",
-                    "createdAt",
-                    "__KEY_data",
-                    "__FK_data"
-                FROM "data" PK "__KEY_data" FK "__FK_data")
-            FROM JSON (wrap on) "root" PK "__KEY_root"
-            WITH CONNECTION (
-                    URL "https://$(vTenantName)/api/v1/assistants/$(vAssistantId)/threads$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)"
-                );
-
+            // --- threads of this assistant, all pages ---
             [tmp]:
-            LOAD	
-            	'$(vTenantName)'		as [Tenant Name],
-				'$(vTenantId)'			as [Tenant ID],
-                [id]					as [Thread Id],
-                '$(vTenantId)|'&[ownerId]				
-                						as [Question Asked By Id],
-                [createdAt]				as [Thread Create DateTime],
-                '$(vTenantId)|'&'$(vAssistantId)'		
-                						as [Assistant Id],
-                createdAt				as %DateTime_LegacyAnswersQuestions
-            RESIDENT RestConnectorMasterTable
-            WHERE NOT IsNull([__FK_data]);
+            load * inline [
+            __PH_legacy_threads
+            ];
+
+            let vLegacyParams = '$(vLegacyThreadsParamsStart)';
+            let vLegacyPage = 0;
+
+            Do
+                let vLegacyPage = $(vLegacyPage) + 1;
+
+                RestConnectorMasterTable:
+                SQL SELECT
+                    "__KEY_root",
+                    (SELECT
+                        "id",
+                        "ownerId",
+                        "createdAt",
+                        "__KEY_data",
+                        "__FK_data"
+                    FROM "data" PK "__KEY_data" FK "__FK_data"),
+                    (SELECT
+                        "__KEY_links",
+                        "__FK_links",
+                        (SELECT
+                            "href" AS "href_lth_next",
+                            "__FK_next"
+                        FROM "next" FK "__FK_next")
+                    FROM "links" PK "__KEY_links" FK "__FK_links")
+                FROM JSON (wrap on) "root" PK "__KEY_root"
+                WITH CONNECTION (
+                        URL "https://$(vTenantName)/api/v1/assistants/$(vAssistantId)/threads?$(vLegacyParams)"
+                    );
+
+                if FieldNumber('id','RestConnectorMasterTable') > 0 then
+                    concatenate (tmp)
+                    LOAD
+                        '$(vTenantName)'		as [Tenant Name],
+                        '$(vTenantId)'			as [Tenant ID],
+                        [id]					as [Thread Id],
+                        '$(vTenantId)|'&[ownerId]
+                                                as [Question Asked By Id],
+                        [createdAt]				as [Thread Create DateTime],
+                        '$(vTenantId)|'&'$(vAssistantId)'
+                                                as [Assistant Id],
+                        createdAt				as %DateTime_LegacyAnswersQuestions
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_data]);
+                end if
+
+                call GetLegacyNextPage('href_lth_next');
                 DROP TABLE RestConnectorMasterTable;
 
+            Loop While $(vLegacyNextRows) > 0;
+
+            let vLegacyThreadRows = alt(NoOfRows('tmp'),0);
+            trace Extract step 8: assistant $(vAssistantId), $(vLegacyThreadRows) threads in $(vLegacyPage) page(s).;
+
+            // --- interactions of this assistant, all pages ---
+            // questions / answers of every page are collected here and joined to the threads after the last page
+            legacy_interactions_tmp:
+            load * inline [
+            __PH_legacy_interactions
+            ];
+
+            let vLegacyParams = '$(vLegacyInteractionsParamsStart)';
+            let vLegacyPage = 0;
+
+            Do
+            let vLegacyPage = $(vLegacyPage) + 1;
+
+            // interactions with their feedback and cited documents. A response in which no answer has
+            // feedback / sources lacks those nodes, which can make this query fail: errors are tolerated
+            // for this call only, and the interactions are then read without them.
+            set ErrorMode = 0;
+
             RestConnectorMasterTable:
-            SQL SELECT 
+            SQL SELECT
                 "__KEY_root",
-                (SELECT 
+                (SELECT
                     "id",
                     "request",
                     "response",
@@ -1794,42 +2785,261 @@ if $(vDataExists_LegacyAssistant) > 0 then
                     "ownerId",
                     "threadId",
                     "__KEY_data",
-                    "__FK_data"
-                FROM "data" PK "__KEY_data" FK "__FK_data")
+                    "__FK_data",
+                    (SELECT
+                        "id" AS "lfb_id",
+                        "vote" AS "lfb_vote",
+                        "comment" AS "lfb_comment",
+                        "reason" AS "lfb_reason",
+                        "reviewStatus" AS "lfb_review_status",
+                        "__FK_feedback"
+                    FROM "feedback" FK "__FK_feedback"),
+                    (SELECT
+                        "knowledgebaseId" AS "lcit_kb_id",
+                        "datasourceId" AS "lcit_datasource_id",
+                        "documentId" AS "lcit_doc_id",
+                        "source" AS "lcit_doc_name",
+                        "__FK_sources"
+                    FROM "sources" FK "__FK_sources")
+                FROM "data" PK "__KEY_data" FK "__FK_data"),
+                (SELECT
+                    "__KEY_links",
+                    "__FK_links",
+                    (SELECT
+                        "href" AS "href_lint_next",
+                        "__FK_next"
+                    FROM "next" FK "__FK_next")
+                FROM "links" PK "__KEY_links" FK "__FK_links")
             FROM JSON (wrap on) "root" PK "__KEY_root"
             WITH CONNECTION (
-                    URL "https://$(vTenantName)/api/v1/assistants/$(vAssistantId)/interactions$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)"
+                    URL "https://$(vTenantName)/api/v1/assistants/$(vAssistantId)/interactions?$(vLegacyParams)"
                 );
 
+            // capture before anything else resets it; ';' would end the trace statement early
+            let vLegacyError = replace(ScriptErrorDetails, ';', ',');
+            set ErrorMode = 1;
 
-            left join (tmp)
-            LOAD	
-                '$(vTenantId)|'&threadId&'|'&id 					
+            if IsNull(TableNumber('RestConnectorMasterTable')) then
+
+                trace Extract step 8: interactions with feedback / sources could not be read for assistant $(vAssistantId), reading them without. Error: $(vLegacyError);
+
+                RestConnectorMasterTable:
+                SQL SELECT
+                    "__KEY_root",
+                    (SELECT
+                        "id",
+                        "request",
+                        "response",
+                        "createdAt",
+                        "updatedAt",
+                        "ownerId",
+                        "threadId",
+                        "__KEY_data",
+                        "__FK_data"
+                    FROM "data" PK "__KEY_data" FK "__FK_data"),
+                    (SELECT
+                        "__KEY_links",
+                        "__FK_links",
+                        (SELECT
+                            "href" AS "href_lint_next",
+                            "__FK_next"
+                        FROM "next" FK "__FK_next")
+                    FROM "links" PK "__KEY_links" FK "__FK_links")
+                FROM JSON (wrap on) "root" PK "__KEY_root"
+                WITH CONNECTION (
+                        URL "https://$(vTenantName)/api/v1/assistants/$(vAssistantId)/interactions?$(vLegacyParams)"
+                    );
+
+            end if
+
+            // every interaction read in this window: its stored feedback / citations are replaced below
+            concatenate (legacy_reread_tmp)
+            LOAD distinct
+                '$(vTenantId)|'&[id]				as legacy_reread_msg_id
+            RESIDENT RestConnectorMasterTable
+            WHERE NOT IsNull([__FK_data]) and len([id]) > 0;
+
+            // --- legacy feedback: one row per answer with a vote ---
+            if FieldNumber('lfb_id','RestConnectorMasterTable') > 0 then
+
+                legacy_fb_page:
+                NoConcatenate LOAD
+                    [lfb_id],
+                    [lfb_vote],
+                    [lfb_comment],
+                    [lfb_reason],
+                    [lfb_review_status],
+                    [__FK_feedback]					as legacy_fb_key_data
+                RESIDENT RestConnectorMasterTable
+                WHERE NOT IsNull([__FK_feedback]) and len([lfb_id]) > 0;
+
+                if alt(NoOfRows('legacy_fb_page'),0) > 0 then
+
+                    left join (legacy_fb_page)
+                    LOAD
+                        [__KEY_data]				as legacy_fb_key_data,
+                        [id]						as legacy_fb_interaction_id,
+                        [threadId]					as legacy_fb_thread_id,
+                        [createdAt]					as legacy_fb_created,
+                        [updatedAt]					as legacy_fb_updated
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_data]);
+
+                    concatenate (legacy_feedback_tmp)
+                    LOAD
+                        '$(vTenantName)'							as [Tenant Name],
+                        '$(vTenantId)'								as [Tenant ID],
+                        '$(vTenantId)|'&[lfb_id]					as [Feedback Id],
+                        [lfb_vote]									as [Feedback Vote],
+                        [lfb_comment]								as [Feedback Comment],
+                        [lfb_reason]								as [Feedback Reason],
+                        [lfb_review_status]							as [Feedback Review Status],
+                        timestamp(alt(num([legacy_fb_updated]), timestamp#(left([legacy_fb_updated],19),'YYYY-MM-DDThh:mm:ss')))
+                                                                    as [Feedback DateTime],
+                        '$(vTenantId)|'&[legacy_fb_thread_id]&'|'&[legacy_fb_interaction_id]
+                                                                    as __KEY_thread_message_concat,
+                        '$(vTenantId)|'&[legacy_fb_interaction_id]	as [Feedback AI Message Id],
+                        timestamp(alt(num([legacy_fb_created]), timestamp#(left([legacy_fb_created],19),'YYYY-MM-DDThh:mm:ss')))
+                                                                    as %DateTime_Feedback
+                    RESIDENT legacy_fb_page
+                    WHERE len([legacy_fb_thread_id]) > 0 and len([legacy_fb_interaction_id]) > 0;
+
+                end if
+                drop table legacy_fb_page;
+
+            end if
+
+            // --- legacy citations: one row per answer + cited document ---
+            if FieldNumber('lcit_doc_name','RestConnectorMasterTable') > 0 then
+
+                legacy_cit_page:
+                NoConcatenate LOAD
+                    [lcit_kb_id],
+                    [lcit_datasource_id],
+                    [lcit_doc_id],
+                    [lcit_doc_name],
+                    [__FK_sources]					as legacy_cit_key_data
+                RESIDENT RestConnectorMasterTable
+                WHERE NOT IsNull([__FK_sources]) and len([lcit_doc_name]) > 0 and len([lcit_kb_id]) > 0;
+
+                if alt(NoOfRows('legacy_cit_page'),0) > 0 then
+
+                    left join (legacy_cit_page)
+                    LOAD
+                        [__KEY_data]				as legacy_cit_key_data,
+                        [id]						as legacy_cit_interaction_id,
+                        [threadId]					as legacy_cit_thread_id,
+                        [createdAt]					as legacy_cit_created
+                    RESIDENT RestConnectorMasterTable
+                    WHERE NOT IsNull([__FK_data]);
+
+                    concatenate (legacy_citations_tmp)
+                    LOAD distinct
+                        '$(vTenantName)'							as [Tenant Name],
+                        '$(vTenantId)'								as [Tenant ID],
+                        '$(vTenantId)|'&[legacy_cit_thread_id]&'|'&[legacy_cit_interaction_id]
+                                                                    as __KEY_thread_message_concat,
+                        '$(vTenantId)|'&[legacy_cit_interaction_id]	as [cit_message_id],
+                        [legacy_cit_created]						as [cit_created],
+                        timestamp(alt(num([legacy_cit_created]), timestamp#(left([legacy_cit_created],19),'YYYY-MM-DDThh:mm:ss')))
+                                                                    as %DateTime_Citations,
+                        '$(vTenantId)|'&[lcit_kb_id]				as [cit_kb_id],
+                        [lcit_doc_id]								as [cit_doc_id],
+                        [lcit_datasource_id]						as [cit_datasource_id],
+                        [lcit_doc_name]								as [cit_doc_name]
+                    RESIDENT legacy_cit_page
+                    WHERE len([legacy_cit_thread_id]) > 0 and len([legacy_cit_interaction_id]) > 0;
+
+                end if
+                drop table legacy_cit_page;
+
+            end if
+
+
+            // questions / answers of this page
+            concatenate (legacy_interactions_tmp)
+            LOAD
+                '$(vTenantId)|'&threadId&'|'&id
                 									as __KEY_thread_message_concat,
                 1									as [Question Count],
         		'Qlik Answers (Legacy)' 			as [Question Source],
                 [id]								as [Message Id],
                 [request]							as [Message Question],
                 [response]							as [Answer_legacy],
-                date(floor([createdAt]),'$(DateFormat)')		
+                date(floor([createdAt]),'$(DateFormat)')
                                               		as Date,
                 time([createdAt])					as Time,
                 createdAt							as %DateTime_Answer,
-                '$(vTenantId)|'&[ownerId]							
+                '$(vTenantId)|'&[ownerId]
                 									as [Message Asked By Id],
                 [threadId]							as [Thread Id]
             RESIDENT RestConnectorMasterTable
             WHERE NOT IsNull([__FK_data]);
-                DROP TABLE RestConnectorMasterTable;   
 
+            call GetLegacyNextPage('href_lint_next');
+            DROP TABLE RestConnectorMasterTable;
 
-            concatenate (legacy_messages_tmp)
-            load 
-              *
-            resident tmp;
-              drop table tmp;
+            Loop While $(vLegacyNextRows) > 0;
+
+            let vLegacyInteractionRows = alt(NoOfRows('legacy_interactions_tmp'),0);
+            trace Extract step 8: assistant $(vAssistantId), $(vLegacyInteractionRows) interactions in $(vLegacyPage) page(s).;
+
+            // questions of the threads read above: each thread + its interactions (same as before paging)
+            if $(vLegacyThreadRows) > 0 then
+
+                drop field __PH_legacy_threads from tmp;
+
+                if $(vLegacyInteractionRows) > 0 then
+                    drop field __PH_legacy_interactions from legacy_interactions_tmp;
+                    left join (tmp)
+                    load * resident legacy_interactions_tmp;
+                end if
+
+                concatenate (legacy_messages_tmp)
+                load
+                  *
+                resident tmp;
+
+            end if
+            drop table legacy_interactions_tmp;
+            drop table tmp;
 
         next i;
+
+        // --- Legacy Answers feedback QVD ---
+        if $(vLegacyFeedbackQVD_Exists) = 1 then
+            concatenate (legacy_feedback_tmp)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd] (qvd)
+            where not Exists(legacy_reread_msg_id, [Feedback AI Message Id]);
+        end if
+
+        let vTableRowCount = alt(NoOfRows('legacy_feedback_tmp'),0);
+        trace === Extract step 8/14, Legacy Answers feedback table - $(vTableRowCount) rows. ===;
+
+        if $(vTableRowCount) > 0 then
+            drop field __PH_legacy_feedback from legacy_feedback_tmp;
+            store legacy_feedback_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd](qvd);
+        end if
+        drop table legacy_feedback_tmp;
+
+        // --- Legacy Answers KB document citations QVD ---
+        if $(vLegacyCitationsQVD_Exists) = 1 then
+            concatenate (legacy_citations_tmp)
+            LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd] (qvd)
+            where not Exists(legacy_reread_msg_id, [cit_message_id]);
+        end if
+
+        let vTableRowCount = alt(NoOfRows('legacy_citations_tmp'),0);
+        trace === Extract step 8/14, Legacy Answers KB document citations table - $(vTableRowCount) rows. ===;
+
+        if $(vTableRowCount) > 0 then
+            drop field __PH_legacy_citations from legacy_citations_tmp;
+            store legacy_citations_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd](qvd);
+        end if
+        drop table legacy_citations_tmp;
+
+        drop table legacy_reread_tmp;
+
 	end if
     drop table legacy_assistants_tmp;
 	
@@ -1863,7 +3073,6 @@ end if
 /*
 	9. Legacy answers audit QVD
 */
-let vAnswersLegacyAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersLegacyAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
 trace vAnswersLegacyAnswersAuditQVD_DateFilter = $(vAnswersLegacyAnswersAuditQVD_DateFilter);
 
  
@@ -2050,7 +3259,6 @@ end if
 /*
 	10. Agentic answers
 */
-let vAnswersQVD_DateFilter = '&filter=createdAt%20ge%20%22'&replace(vAnswersQVD_MaxTimestamp,':','%3A')&'%22';
 trace vAnswersQVD_DateFilter = $(vAnswersQVD_DateFilter);
 
 Set vParams = 'limit=100';
@@ -2385,14 +3593,23 @@ trace === Extract step 10/14, Agentic Answers table - $(vTableRowCount) rows. ==
     end if
 
 end if
+// dropping temp tables in case they have somehow survived
+    if len(tablenumber('answers_tmp'))>0 then
+        drop table answers_tmp;
+    end if    
 
+    if len(tablenumber('answers_spine_tmp'))>0 then
+        drop table answers_spine_tmp;
+    end if   
 
+    if len(tablenumber('errors_answers_tmp'))>0 then
+        drop table errors_answers_tmp;
+    end if   
 
 
 /*
 	11. MCP Aggr
 */
-let vMCPAggr_DateFilter = '&eventTime='&vMCPAggrQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
 trace vMCPAggr_DateFilter = $(vMCPAggr_DateFilter);
 LET vNextURL = ''; 
 
@@ -2574,7 +3791,6 @@ trace === Extract step 11/14, MCP Aggr table - $(vTableRowCount) rows. ===;
 */
 if $(vDataExists_MCPAuditData) > 0 then
 
-    let vMCPExecutions_DateFilter = '&eventTime='&vMCPExecutionsQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
     trace vMCPExecutions_DateFilter = $(vMCPExecutions_DateFilter);
     LET vNextURL = ''; 
 
@@ -2833,7 +4049,7 @@ drop table quota_tmp2;
 /*
 	14. New Answers Audit Data
 */
-let vAnswersAuditQVD_DateFilter = '&eventTime='&vAnswersAuditQVD_MaxTimestamp& '/9999-01-01T00:00:00Z';
+
 trace vAnswersAuditQVD_DateFilter = $(vAnswersAuditQVD_DateFilter);
 
  
@@ -3018,6 +4234,100 @@ if $(vDataExists_AnswersAuditTable) > 0 then
 end if
 ///$tab Fact Table
 /*
+	0. Feedback and knowledge base citations, Qlik Answers + Qlik Answers (Legacy)
+    Both sources have the same fields and the same question key, so each pair of QVDs is read once here
+    into a temporary table that the Fact table (question flags) and the Dimensions (LinkTable rows,
+    Feedback, Citations, KB documents) all use. Field names are prefixed (afb_ / acit_) so these tables
+    do not associate with the model; AllFeedback_tmp is dropped after Dimensions step 6,
+    AllCitations_tmp after Dimensions step 8.
+*/
+AllFeedback_tmp:
+load * inline [
+afb_question_key
+];
+
+for each vFbQvd in 'ai_monitoring_Extract_AgenticAnswersFeedback.qvd', 'ai_monitoring_Extract_LegacyAnswersFeedback.qvd'
+    if alt(QvdNoOfRecords('$(vQVDFullPath)$(vFbQvd)'),0) > 0 then
+        concatenate (AllFeedback_tmp)
+        LOAD
+            __KEY_thread_message_concat				as afb_question_key,
+            [Feedback Id]							as afb_id,
+            [Feedback AI Message Id]				as afb_ai_message_id,
+            [Feedback Vote]							as afb_vote,
+            [Feedback Reason]						as afb_reason,
+            [Feedback Comment]						as afb_comment,
+            [Feedback Review Status]				as afb_review_status,
+            [Feedback DateTime]						as afb_datetime
+        FROM [$(vQVDFullPath)$(vFbQvd)]
+        (qvd);
+    end if
+next vFbQvd
+
+let vAllFeedbackRows = alt(NoOfRows('AllFeedback_tmp'),0);
+trace === Fact table step 0, feedback (Qlik Answers + Legacy) $(vAllFeedbackRows) rows. ===;
+
+AllCitations_tmp:
+load * inline [
+acit_question_key
+];
+
+for each vCitQvd in 'ai_monitoring_Extract_KBDocumentCitations.qvd', 'ai_monitoring_Extract_LegacyKBDocumentCitations.qvd'
+    if alt(QvdNoOfRecords('$(vQVDFullPath)$(vCitQvd)'),0) > 0 then
+        concatenate (AllCitations_tmp)
+        LOAD
+            __KEY_thread_message_concat				as acit_question_key,
+            __KEY_thread_message_concat & '|' & [cit_kb_id] & '|' & [cit_doc_name]
+                                                    as acit_key,
+            [cit_kb_id]								as acit_kb_id,
+            [cit_doc_name]							as acit_doc_name,
+            [cit_kb_id] & '|' & [cit_doc_name]		as acit_doc_key,
+            %DateTime_Citations						as acit_datetime
+        FROM [$(vQVDFullPath)$(vCitQvd)]
+        (qvd);
+    end if
+next vCitQvd
+
+let vAllCitationRows = alt(NoOfRows('AllCitations_tmp'),0);
+trace === Fact table step 0, citations (Qlik Answers + Legacy) $(vAllCitationRows) rows. ===;
+
+// Question level flags for feedback and knowledge base citations (the detail rows hang off the LinkTable,
+// see Dimensions). They make questions WITHOUT feedback / citations selectable too.
+// Used on the Qlik Answers (step 1) and Qlik Answers (Legacy) (steps 2, 3) questions.
+if $(vAllFeedbackRows) > 0 then
+    question_feedback_map:
+    mapping load
+        afb_question_key,
+        if(min(afb_vote) > 0, 'Positive'
+            ,if(max(afb_vote) <= 0, 'Negative', 'Mixed'))
+    resident AllFeedback_tmp
+    group by afb_question_key;
+else
+    question_feedback_map:
+    mapping load * inline [
+    key, value
+    __no_feedback__, No feedback
+    ];
+end if
+
+if $(vAllCitationRows) > 0 then
+    question_citation_map:
+    mapping load distinct
+        acit_question_key,
+        'Y'
+    resident AllCitations_tmp;
+else
+    question_citation_map:
+    mapping load * inline [
+    key, value
+    __no_citation__, N
+    ];
+end if
+
+
+
+
+
+/*
 	1.  Agentic Answers (removing the 'Help' questions because they do not count)
     	join each question with its Answer
 */
@@ -3098,6 +4408,8 @@ end if
     
     let vFact_AgenticAnswers = 1;
     trace === Fact table step 1/6, Agentic Answers data $(vTableRowCount) rows. ===;
+
+    // question_feedback_map / question_citation_map: see step 0
     if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersAnswers.qvd'),0) > 0 then
     
         left join (AgenticAnswers_tmp1)
@@ -3132,7 +4444,9 @@ end if
             %agenticAnswers,
             Answer,
             [Answers Error Flag],
-            "Quota Flag"
+            "Quota Flag",
+            applymap('question_feedback_map',__KEY_thread_message_concat,'No feedback')	as [Question Feedback],
+            applymap('question_citation_map',__KEY_thread_message_concat,'N')			as [Question Cites Documents]
 		resident AgenticAnswers_tmp1;
         	drop table AgenticAnswers_tmp1;
     else
@@ -3156,11 +4470,15 @@ end if
             "Question Count_tmp" as "Question Count",
             "Question Source",
             "Quota Flag",
-            %agenticAnswers
+            %agenticAnswers,
+            applymap('question_feedback_map',__KEY_thread_message_concat,'No feedback')	as [Question Feedback],
+            applymap('question_citation_map',__KEY_thread_message_concat,'N')			as [Question Cites Documents]
 		resident AgenticAnswers_tmp1;
         	drop table AgenticAnswers_tmp1;
-    
+
     end if
+
+
 else
 	let vFact_AgenticAnswers = 0;
     trace === Fact table step 1/6, Agentic Answers: no data... skipping ===;
@@ -3192,6 +4510,8 @@ if $(vTableRowCount) > 0 then
         [Question Count],
         [Question Source],
         0 as "Quota Flag",
+        applymap('question_feedback_map',__KEY_thread_message_concat,'No feedback')	as [Question Feedback],
+        applymap('question_citation_map',__KEY_thread_message_concat,'N')			as [Question Cites Documents],
         '' as %legacyAnswers
     FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyQuestionsAndAnswers.qvd]
     (qvd);
@@ -3243,6 +4563,8 @@ if $(vTableRowCount) > 0 then
         "Time",
         "Question Asked By Id",
         0 as "Quota Flag",
+        applymap('question_feedback_map','$(vTenantId)|'&[alt_Message Id],'No feedback')	as [Question Feedback],
+        applymap('question_citation_map','$(vTenantId)|'&[alt_Message Id],'N')			as [Question Cites Documents],
         '' as %legacyAnswersAudit
     FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersAudit.qvd]
     (qvd)
@@ -3435,14 +4757,34 @@ if alt(NoOfRows('Fact_tmp1'),0) > 0 then
 
 Else
 	trace === No fact table records produced, exiting script. ===;
-	exit script;
+    drop tables AllFeedback_tmp, AllCitations_tmp;
+	if vu_multi_tenant_enabled = 1 then
+        call multiTenantLogic;
+        exit script;
+    else
+        exit script;
+    end if        
 end if
 ///$tab Dimensions
 /*
 	1. Link Table
+    Every dimension table hangs off this table; [Tenant Name] / [Tenant ID] live only here.
+    Row types:
+      - question rows			__KEY_thread_message_concat + __KEY_assistant / __KEY_app / __KEY_space (from Fact)
+      - feedback rows			__KEY_feedback  + the question key and the question's assistant / app / space
+      - citation rows			__KEY_citation + __KEY_knowledgebase + __KEY_kb_document + the question key and the question's assistant / app / space
+      - assistant KB rows		__KEY_assistant + __KEY_knowledgebase (knowledge bases set up on the assistant)
+      - KB document rows		__KEY_knowledgebase + __KEY_kb_document (every file in every knowledge base)
+      - filler rows				assistants / apps / knowledge bases with no other row, so that they still belong to a tenant
+    Feedback and citations are only kept for questions that are in the Fact table.
 */
 LinkTable_tmp1:
-load distinct 
+load * inline [
+__KEY_thread_message_concat, __KEY_assistant, __KEY_app, __KEY_feedback, __KEY_citation, __KEY_knowledgebase, __KEY_kb_document
+];
+
+concatenate (LinkTable_tmp1)
+load distinct
 	__KEY_thread_message_concat
   ,__KEY_assistant
   ,__KEY_assistant as __KEY_assistant_exists_check
@@ -3499,7 +4841,100 @@ __KEY_app, __KEY_space_application
         FROM [$(vQVDFullPath)ai_monitoring_Extract_Applications.qvd]
         (qvd)
         where not exists(__KEY_app_exists_check,__KEY_app)
-        ;        
+        ;
+
+
+// --- feedback, citation and knowledge base rows ---
+
+// assistant / app of every question, copied onto its feedback and citation rows so that e.g. selecting an
+// assistant also selects the feedback on, and the documents cited by, the answers to its questions
+Question_Context_tmp:
+NoConcatenate load distinct
+	__KEY_thread_message_concat
+    ,__KEY_assistant
+    ,__KEY_app
+resident LinkTable_tmp1
+	where len(__KEY_thread_message_concat) > 0
+    	and (len(__KEY_assistant) > 0 or len(__KEY_app) > 0);
+
+// feedback rows: one per feedback entry, tied to the question it was given on (Qlik Answers + Legacy, see Fact step 0)
+if $(vAllFeedbackRows) > 0 then
+
+    Feedback_Link_tmp:
+    NoConcatenate LOAD distinct
+        afb_question_key									as __KEY_thread_message_concat,
+        afb_id												as __KEY_feedback
+    resident AllFeedback_tmp
+        where Exists(__KEY_thread_message_concat, afb_question_key);
+
+    left join (Feedback_Link_tmp)
+    load * resident Question_Context_tmp;
+
+    concatenate (LinkTable_tmp1)
+    load * resident Feedback_Link_tmp;
+        drop table Feedback_Link_tmp;
+
+end if
+
+// citation rows: one per question + cited document (Qlik Answers + Legacy, see Fact step 0)
+if $(vAllCitationRows) > 0 then
+
+    Citation_Link_tmp:
+    NoConcatenate LOAD distinct
+        acit_question_key									as __KEY_thread_message_concat,
+        acit_key											as __KEY_citation,
+        acit_kb_id											as __KEY_knowledgebase,
+        acit_doc_key										as __KEY_kb_document
+    resident AllCitations_tmp
+        where Exists(__KEY_thread_message_concat, acit_question_key);
+
+    left join (Citation_Link_tmp)
+    load * resident Question_Context_tmp;
+
+    concatenate (LinkTable_tmp1)
+    load * resident Citation_Link_tmp;
+        drop table Citation_Link_tmp;
+
+end if
+
+drop table Question_Context_tmp;
+
+// assistant KB rows: knowledge bases set up on each assistant (replaces the Assistants_KB_Link table)
+if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_AssistantKnowledgebase_Link.qvd'),0) > 0 then
+
+    concatenate (LinkTable_tmp1)
+    LOAD distinct
+        [Assistant Id]										as __KEY_assistant,
+        [Knowledgebase Id]									as __KEY_knowledgebase
+    FROM [$(vQVDFullPath)ai_monitoring_Extract_AssistantKnowledgebase_Link.qvd]
+    (qvd)
+        where len([Assistant Id]) > 0 and len([Knowledgebase Id]) > 0;
+
+end if
+
+// KB document rows: every file in every knowledge base (also the ones that were never cited)
+if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd'),0) > 0 then
+
+    concatenate (LinkTable_tmp1)
+    LOAD distinct
+        kb_id												as __KEY_knowledgebase,
+        kb_id & '|' & doc_name								as __KEY_kb_document
+    FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd]
+    (qvd);
+
+end if
+
+// filler rows: knowledge bases with no assistant, document or citation row
+if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
+
+    concatenate (LinkTable_tmp1)
+    LOAD
+        id													as __KEY_knowledgebase
+    FROM [$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd]
+    (qvd)
+        where not Exists(__KEY_knowledgebase, id);
+
+end if
 
 
 mcp_to_spaceid_map:
@@ -3538,6 +4973,10 @@ load
     ,__KEY_thread_message_concat
     ,__KEY_assistant
     ,__KEY_app
+    ,__KEY_feedback
+    ,__KEY_citation
+    ,__KEY_knowledgebase
+    ,__KEY_kb_document
     ,if( len(__KEY_space_assistant)>0
     	,__KEY_space_assistant
         ,if( len(__KEY_space_application)>0
@@ -3553,6 +4992,10 @@ NoConcatenate load
     ,__KEY_thread_message_concat
     ,__KEY_assistant
     ,__KEY_app
+    ,__KEY_feedback
+    ,__KEY_citation
+    ,__KEY_knowledgebase
+    ,__KEY_kb_document
 	,applymap('assistant_to_spaceid_map',__KEY_assistant,'') 		as __KEY_space_assistant
     ,applymap('application_to_spaceid_map',__KEY_app,'') 			as __KEY_space_application
     ,applymap('mcp_to_spaceid_map',__KEY_thread_message_concat,'')	as __KEY_space_mcp
@@ -3569,7 +5012,7 @@ drop tables assistant_to_spaceid_map
 
 let vTableRowCount = alt(NoOfRows('LinkTable'),0);
 
-trace === Dimensions Step 1/8 - Link table: $(vTableRowCount) rows. ===;
+trace === Dimensions Step 1/9 - Link table: $(vTableRowCount) rows. ===;
 
 
 
@@ -3605,7 +5048,7 @@ end if
 
 let vTableRowCount = alt(NoOfRows('Applications'),0);
 
-trace === Dimensions Step 2/8 - Applications table: $(vTableRowCount) rows. ===;
+trace === Dimensions Step 2/9 - Applications table: $(vTableRowCount) rows. ===;
 
 
 
@@ -3635,9 +5078,9 @@ if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Spaces.qvd'),0) > 0 
     (qvd);
 
     let vTableRowCount = alt(NoOfRows('Spaces'),0);
-    trace === Dimensions Step 3/8 - Spaces table $(vTableRowCount) rows. ===;
+    trace === Dimensions Step 3/9 - Spaces table $(vTableRowCount) rows. ===;
 else
-	trace === Dimensions Step 3/8 - Spaces table: no data skipping ===;
+	trace === Dimensions Step 3/9 - Spaces table: no data skipping ===;
 end if
 
 
@@ -3671,9 +5114,9 @@ if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Assistants.qvd'),0) 
     (qvd);
     
     let vTableRowCount = alt(NoOfRows('Assistants'),0);
-    trace === Dimensions Step 4/8 - Assistants table $(vTableRowCount) rows. ===;
+    trace === Dimensions Step 4/9 - Assistants table $(vTableRowCount) rows. ===;
 else
-	trace === Dimensions Step 4/8 - Assistants table: no data skipping ===;
+	trace === Dimensions Step 4/9 - Assistants table: no data skipping ===;
 end if
 
 
@@ -3681,35 +5124,16 @@ end if
 
 
 /*
-	5. Knowledgebases Assistant Link
-*/
-if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_AssistantKnowledgebase_Link.qvd'),0) > 0 then 
-
-    Assistants_KB_Link:
-    LOAD
-        "Assistant Id",
-        "Knowledgebase Id"
-    FROM [$(vQVDFullPath)ai_monitoring_Extract_AssistantKnowledgebase_Link.qvd]
-    (qvd);
-
-    let vTableRowCount = alt(NoOfRows('Assistants_KB_Link'),0);
-    trace === Dimensions Step 5/8 - Assistants KB Link table $(vTableRowCount) rows. ===;
-else
-	trace === Dimensions Step 5/8 - Assistants KB Link table: no data skipping ===;
-end if
-
-
-
-
-
-/*
-	6. Knowledgebases
+	5. Knowledgebases
+    Linked on __KEY_knowledgebase. The assistant <-> knowledge base setup (formerly the Assistants_KB_Link table)
+    is now held as rows in the LinkTable, which avoids a loop with the citations.
 */
 if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
 
     Knowledgebases:
     LOAD
-    	[Tenant Name]		as [Knowledgebase Tenant Name],
+        id					as __KEY_knowledgebase,
+        id					as tmp_kb_exists,
         id					as [Knowledgebase Id],
         name				as [Knowledgebase Name],
         fileCount			as [File Count],
@@ -3751,11 +5175,35 @@ if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd')
     end if
     
 	drop field spaceId from Knowledgebases;
-    
-    let vTableRowCount = alt(NoOfRows('Knowledgebases'),0);
-    trace === Dimensions Step 6/8 - Knowledgebase table $(vTableRowCount) rows. ===;
+
 else
-	trace === Dimensions Step 6/8 - Knowledgebase table: no data skipping ===;
+
+    Knowledgebases:
+    load * inline [
+    __KEY_knowledgebase, tmp_kb_exists
+    ];
+
+end if
+
+// knowledge bases still referenced in the LinkTable (citations, assistant setup) that have since been deleted
+concatenate (Knowledgebases)
+load distinct
+    __KEY_knowledgebase,
+    __KEY_knowledgebase													as [Knowledgebase Id],
+    'Deleted KB ' & left(SubField(__KEY_knowledgebase,'|',-1),8)		as [Knowledgebase Name]
+resident LinkTable
+    where len(__KEY_knowledgebase) > 0
+    	and not Exists(tmp_kb_exists, __KEY_knowledgebase);
+
+drop field tmp_kb_exists from Knowledgebases;
+
+let vTableRowCount = alt(NoOfRows('Knowledgebases'),0);
+
+if $(vTableRowCount) > 0 then
+    trace === Dimensions Step 5/9 - Knowledgebase table $(vTableRowCount) rows. ===;
+else
+    drop table Knowledgebases;
+	trace === Dimensions Step 5/9 - Knowledgebase table: no data skipping ===;
 end if
 
 
@@ -3763,7 +5211,217 @@ end if
 
 
 /*
-	7. Calendar
+	6. Feedback (thumbs up/down)
+    One row per feedback entry, linked to the LinkTable on __KEY_feedback (and through it to its question).
+    Only feedback on questions that are in the Fact table is kept (Help Agent is excluded there).
+    Qlik Answers + Qlik Answers (Legacy), see Fact step 0. Legacy [Feedback DateTime] = the interaction's updatedAt.
+*/
+if $(vAllFeedbackRows) > 0 then
+
+    Feedback:
+    NoConcatenate LOAD
+        afb_id														as __KEY_feedback,
+        afb_id														as [Feedback Id],
+        afb_ai_message_id											as [Feedback AI Message Id],
+        afb_vote													as [Feedback Vote],
+        if(afb_vote > 0, 'Positive', 'Negative')					as [Feedback Sentiment],
+        if(len(afb_reason) = 0, '(no reason)', afb_reason)		as [Feedback Reason],
+        afb_comment													as [Feedback Comment],
+        if(len(afb_comment) > 0, 'Y', 'N')						as [Feedback Has Comment],
+        afb_review_status											as [Feedback Review Status],
+        afb_datetime												as [Feedback DateTime],
+        date(floor(afb_datetime),'$(DateFormat)')					as [Feedback Date],
+        date(monthstart(afb_datetime),'YYYY-MMM')					as [Feedback Year-Month],
+        date(weekstart(afb_datetime),'$(DateFormat)')				as [Feedback Week],
+        1															as [Feedback Count]
+    resident AllFeedback_tmp
+        where Exists(__KEY_feedback, afb_id);
+
+    let vTableRowCount = alt(NoOfRows('Feedback'),0);
+
+    if $(vTableRowCount) > 0 then
+        trace === Dimensions Step 6/9 - Feedback table $(vTableRowCount) rows. ===;
+    else
+        drop table Feedback;
+        trace === Dimensions Step 6/9 - Feedback table: no feedback on questions in the Fact table, skipping ===;
+    end if
+else
+	trace === Dimensions Step 6/9 - Feedback table: no data skipping ===;
+end if
+drop table AllFeedback_tmp;
+
+
+
+
+
+/*
+	7. Citations
+    One row per question + cited knowledge base document, linked to the LinkTable on __KEY_citation.
+    The LinkTable row of each citation carries the question, the knowledge base and the document,
+    so Sum([Citation Count]) by [Document Name] = number of questions whose answer cited that document.
+    Qlik Answers + Qlik Answers (Legacy), see Fact step 0.
+*/
+if $(vAllCitationRows) > 0 then
+
+    Citations:
+    NoConcatenate LOAD
+        acit_key													as __KEY_citation,
+        1															as [Citation Count],
+        date(floor(min(acit_datetime)),'$(DateFormat)')			as [Citation Date]
+    resident AllCitations_tmp
+        where Exists(__KEY_citation, acit_key)
+    group by acit_key;
+
+    let vTableRowCount = alt(NoOfRows('Citations'),0);
+
+    if $(vTableRowCount) > 0 then
+        trace === Dimensions Step 7/9 - Citations table $(vTableRowCount) rows. ===;
+    else
+        drop table Citations;
+        trace === Dimensions Step 7/9 - Citations table: no citations on questions in the Fact table, skipping ===;
+    end if
+else
+	trace === Dimensions Step 7/9 - Citations table: no data skipping ===;
+end if
+
+
+
+
+
+/*
+	8. Knowledge base documents
+    Every file in every knowledge base, plus cited files that are no longer in their knowledge base.
+    Linked to the LinkTable on __KEY_kb_document (the knowledge base comes through the LinkTable).
+    The citation totals on this table count questions in the Fact table, i.e. the same period as the rest of the app.
+    Status: Used / Not cited / Not in KB anymore (cited, file since removed).
+*/
+let vKBDocRows = alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd'),0);
+let vCitRows = alt(NoOfRows('Citations'),0);
+
+if $(vKBDocRows) > 0 or $(vCitRows) > 0 then
+
+    KB_Documents_tmp:
+    load * inline [
+    __KEY_kb_document, Document Name, Document Type, Document Size KB, Document Pages, Document Last Indexed, Document Last Modified, tmp_doc_presence, tmp_inv_key, tmp_removed_key
+    ];
+
+    if $(vKBDocRows) > 0 then
+        concatenate (KB_Documents_tmp)
+        LOAD
+            kb_id & '|' & doc_name											as __KEY_kb_document,
+            doc_name														as [Document Name],
+            lower(subfield(doc_name,'.',-1))								as [Document Type],
+            round(doc_size/1024,0.1)										as [Document Size KB],
+            alt(doc_pages,0)												as [Document Pages],
+            date(floor(alt(num(doc_last_indexed), timestamp#(left(doc_last_indexed,19),'YYYY-MM-DDThh:mm:ss'))),'$(DateFormat)')
+                                                                            as [Document Last Indexed],
+            date(floor(alt(num(doc_last_modified), timestamp#(left(doc_last_modified,19),'YYYY-MM-DDThh:mm:ss'))),'$(DateFormat)')
+                                                                            as [Document Last Modified],
+            'In KB'															as tmp_doc_presence,
+            kb_id & '|' & doc_name											as tmp_inv_key
+        FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd]
+        (qvd);
+    end if
+
+    // per document: number of questions that cited it, and when it was last cited
+    Map_Doc_Cites:
+    mapping load * inline [
+    key, value
+    __no_doc__, 0
+    ];
+    Map_Doc_LastCited:
+    mapping load * inline [
+    key, value
+    __no_doc__, 0
+    ];
+
+    if $(vCitRows) > 0 then
+
+        // cited files that are no longer in the knowledge base (or whose KB is gone)
+        // (Qlik Answers + Legacy citations, see Fact step 0)
+        concatenate (KB_Documents_tmp)
+        LOAD
+            acit_doc_key													as __KEY_kb_document,
+            acit_doc_name													as [Document Name],
+            lower(subfield(acit_doc_name,'.',-1))							as [Document Type],
+            'Removed'														as tmp_doc_presence,
+            acit_doc_key													as tmp_removed_key
+        resident AllCitations_tmp
+            where Exists(__KEY_citation, acit_key)
+            	and not Exists(tmp_inv_key, acit_doc_key)
+                and not Exists(tmp_removed_key, acit_doc_key);
+
+        Doc_Totals_tmp:
+        NoConcatenate LOAD
+            acit_doc_key													as tmp_doc_key,
+            count(distinct acit_question_key)								as tmp_cites,
+            max(floor(acit_datetime))										as tmp_last_cited
+        resident AllCitations_tmp
+            where Exists(__KEY_citation, acit_key)
+        group by acit_doc_key;
+
+
+        Map_Doc_Cites:
+        mapping load tmp_doc_key, tmp_cites resident Doc_Totals_tmp;
+        Map_Doc_LastCited:
+        mapping load tmp_doc_key, tmp_last_cited resident Doc_Totals_tmp;
+
+        drop table Doc_Totals_tmp;
+
+    end if
+
+    // same file name listed more than once in one KB
+    Map_Doc_Copies:
+    mapping load
+        __KEY_kb_document,
+        count(tmp_doc_presence)
+    resident KB_Documents_tmp
+    group by __KEY_kb_document;
+
+    KB_Documents:
+    NoConcatenate
+    LOAD
+        __KEY_kb_document,
+        [Document Name],
+        [Document Type],
+        [Document Size KB],
+        [Document Pages],
+        [Document Last Indexed],
+        [Document Last Modified],
+        applymap('Map_Doc_Cites', __KEY_kb_document, 0)				as [Document Citations],
+        date(applymap('Map_Doc_LastCited', __KEY_kb_document, null()),'$(DateFormat)')
+                                                                        as [Document Last Cited],
+        if(len(applymap('Map_Doc_LastCited', __KEY_kb_document, null()))>0
+            ,floor(today()) - applymap('Map_Doc_LastCited', __KEY_kb_document, null()))
+                                                                        as [Days Since Last Cited],
+        if(len([Document Last Indexed])>0, floor(today()) - [Document Last Indexed])
+                                                                        as [Days Since Indexed],
+        if(tmp_doc_presence = 'Removed', 'Not in KB anymore',
+            if(applymap('Map_Doc_Cites', __KEY_kb_document, 0) > 0, 'Used', 'Not cited'))
+                                                                        as [Document Usage Status],
+        if(tmp_doc_presence = 'In KB', 1, 0)							as [Document In KB Count],
+        if(tmp_doc_presence = 'In KB' and applymap('Map_Doc_Cites', __KEY_kb_document, 0) = 0, 1, 0)
+                                                                        as [Document Not Cited Count],
+        if(applymap('Map_Doc_Copies', __KEY_kb_document, 1) > 1, 'Duplicate entry', 'Single')
+                                                                        as [Document Entry],
+        1																as [Document Count]
+    RESIDENT KB_Documents_tmp;
+    drop table KB_Documents_tmp;
+
+
+    let vTableRowCount = alt(NoOfRows('KB_Documents'),0);
+    trace === Dimensions Step 8/9 - KB Documents table $(vTableRowCount) rows. ===;
+else
+	trace === Dimensions Step 8/9 - KB Documents table: no data skipping ===;
+end if
+drop table AllCitations_tmp;
+
+
+
+
+
+/*
+	9. Calendar
 */
 
 cal_MaxDate:
@@ -3810,7 +5468,7 @@ resident Calendar_tmp;
     drop table Calendar_tmp;
 
 let vTableRowCount = alt(NoOfRows('Calendar'),0);
-trace === Dimensions Step 7/8 - Calendar $(vTableRowCount) rows. ===;
+trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
 
 
 
@@ -3839,139 +5497,9 @@ trace === Dimensions Step 7/8 - Calendar $(vTableRowCount) rows. ===;
 
 
 ///$tab Multi-Tenant Logic
-if vu_multi_tenant_enabled = 1 then
-
-	FOR i = NoOfTables() - 1 TO 0 STEP -1
-        LET vTableName = TableName($(i));
-        TRACE Storing table: $(vTableName);
-        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
-        // DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
-    NEXT i	
-
-end if
 
 
-if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
-
-    tables_to_pull:
-    load * inline [
-    table_name
-    Fact
-    LinkTable
-    Quota
-    Spaces
-    Assistants_KB_Link
-    Assistants
-    Knowledgebases
-    Applications
-    ];
-
-    let vTableCount = NoOfRows('tables_to_pull');
-    
-
-
-	// loop through every tenant folder
-    for each vTenantPath in DirList('$(vMulti_Tenant_Storage_Location)')
-    	let vTenantId_FromStorage = subfield('$(vTenantPath)','/',-2);
-        if '$(vTenantId)' = '$(vTenantId_FromStorage)' then
-        	trace *** Skipping the directory for this tenant. ***;
-        else
-        	trace *** Pulling data for $(vTenantId_FromStorage). ***;
-            tenants_pulled:
-            load
-                subfield('$(vTenantPath)','/',-2) as tenant_pulled
-            autogenerate 1;
-
-            for i = 0 to ($(vTableCount) - 1)
-                let vTable = peek('table_name',$(i),'tables_to_pull');
-                trace vTable = $(vTable);
-                for each vFile in FileList('$(vTenantPath)')
-                    trace $(vTable), vFile = $(vFile);
-                    vTableNameFromFile = subfield(subfield('$(vFile)','/',-1),'.',1);
-                    trace vTableNameFromFile = $(vTableNameFromFile);
-                    if '$(vTableNameFromFile)' = '$(vTable)' then
-                        if IsNull(TableNumber('$(vTable)')) then
-                            [$(vTable)]:
-                            load
-                                *
-                            from [$(vFile)](qvd);
-                        else
-                        	concatenate($(vTable))
-                            load
-                                *
-                            from [$(vFile)](qvd);
-                      end if
-                    end if
-                next vFile
-            next i
-    	end if  
-    next vTenantPath
-
-	drop table tables_to_pull;
-    
-    
-    // remake calendar for multi-tenant parent apps
-    
-    drop table Calendar;
-    
-    
-    
-    
-    /*
-	 Calendar
-	*/
-
-    cal_MaxDate:
-    load
-        max(Date) as maxDate
-    resident Fact;
-
-    let vMaxDate = Peek('maxDate',0,'cal_MaxDate');
-        drop table cal_MaxDate;
-
-
-
-    cal_MinDate:
-    load
-        min(Date) as minDate
-    resident Fact;
-
-    let vMinDate = num(monthstart(peek('minDate',0,'cal_MinDate')));
-        drop table cal_MinDate;
-
-    for i = 0 to ($(vMaxDate) - $(vMinDate))
-
-        Calendar_tmp:
-        load
-            date($(vMinDate)+$(i)) as Date
-        AutoGenerate(1);
-
-    next i
-
-
-    Calendar:
-    load *
-        ,autonumber([Year-Month])				as [Month Serial]
-    ;
-    load
-        Date
-        ,day(Date)								as [Day of Month]
-        ,date(monthstart(Date),'YYYY-MMM') 		as [Year-Month]
-        ,month(Date) 							as [Month]
-        ,year(Date) 							as [Year]
-        ,'Q'&quarter(Date) 						as [Quarter]
-        ,'Q'&quarter(Date)&'-'&year(Date) 		as [Quarter-Year]
-    resident Calendar_tmp;    
-        drop table Calendar_tmp;
-
-    let vTableRowCount = alt(NoOfRows('Calendar'),0);
-    trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
-
-    
-    
-end if
-
-
+call multiTenantLogic;
 ///$tab EXIT
 exit script;
 

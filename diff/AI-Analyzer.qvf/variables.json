@@ -368,20 +368,6 @@
   },
   {
     "qInfo": {
-      "qId": "a00373f3-0d2c-409e-8015-110ce01be967",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTableName",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "Fact"
-  },
-  {
-    "qInfo": {
       "qId": "bee0b622-e8ac-4fa5-8946-d664c0ad1719",
       "qType": "variable"
     },
@@ -393,76 +379,6 @@
       "qUseThou": 0
     },
     "qDefinition": "1"
-  },
-  {
-    "qInfo": {
-      "qId": "06baa093-26a6-4273-ac75-08a49dec366f",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vFile",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "lib://Dev - Eamonn:ai_monitoring_s3/ai_monitoring_multi_tenant9/wyEvZ_Xb9vajBFvU1Npc5gggxru6R_Ye/Spaces.qvd"
-  },
-  {
-    "qInfo": {
-      "qId": "59f00a6f-d4e8-4a3d-a268-cddcf1047165",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTable",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "Applications"
-  },
-  {
-    "qInfo": {
-      "qId": "bc35ea8c-fd40-4aa5-984c-d6ac219dbe09",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTableNameFromFile",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "Spaces"
-  },
-  {
-    "qInfo": {
-      "qId": "acf92689-c7e5-4ee9-9e25-6b5a7baf85b1",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTenantPath",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "lib://Dev - Eamonn:ai_monitoring_s3/ai_monitoring_multi_tenant9/wyEvZ_Xb9vajBFvU1Npc5gggxru6R_Ye/"
-  },
-  {
-    "qInfo": {
-      "qId": "e46990e1-ddbb-40e2-bcb4-cfe75f8d0ecb",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTableCount",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "8"
   },
   {
     "qInfo": {
@@ -552,5 +468,58 @@
     },
     "qDefinition": "[Quota Flag]-={1}",
     "tags": []
+  },
+  {
+    "qInfo": {
+      "qId": "3fd1ec86-acdc-4964-b7b3-a9204ed6e6b1",
+      "qType": "variable"
+    },
+    "qMetaDef": {},
+    "qName": "vKBTry",
+    "qNumberPresentation": {
+      "qType": "U",
+      "qnDec": 10,
+      "qUseThou": 0
+    }
+  },
+  {
+    "qInfo": {
+      "qId": "ea2e002e-9a03-4099-92a8-7ee35b2c65ef",
+      "qType": "variable"
+    },
+    "qMetaDef": {},
+    "qName": "vu_initial_date_param",
+    "qNumberPresentation": {
+      "qType": "U",
+      "qnDec": 10,
+      "qUseThou": 0
+    },
+    "qDefinition": "\u0026filter=createdAt%20ge%20%222016T00%3A00%3A00Z%22"
+  },
+  {
+    "qInfo": {
+      "qId": "cf791459-b240-45c9-a959-55d52188e73c",
+      "qType": "variable"
+    },
+    "qMetaDef": {},
+    "qName": "vFbTry",
+    "qNumberPresentation": {
+      "qType": "U",
+      "qnDec": 10,
+      "qUseThou": 0
+    }
+  },
+  {
+    "qInfo": {
+      "qId": "e47121a5-deb8-4775-adff-1a7d61142bb8",
+      "qType": "variable"
+    },
+    "qMetaDef": {},
+    "qName": "vCitTry",
+    "qNumberPresentation": {
+      "qType": "U",
+      "qnDec": 10,
+      "qUseThou": 0
+    }
   }
 ]

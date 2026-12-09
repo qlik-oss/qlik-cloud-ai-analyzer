@@ -113,34 +113,6 @@
   },
   {
     "qInfo": {
-      "qId": "107a9f0c-0909-471a-a004-6931500a5855",
-      "qType": "dimension"
-    },
-    "qDim": {
-      "qGrouping": "N",
-      "qFieldDefs": [
-        "Knowledgebase Tenant Name"
-      ],
-      "qFieldLabels": [
-        "Knowledgebase Tenant Name"
-      ],
-      "qAlias": "Knowledgebase Tenant Name",
-      "qOrigin": "PROGRAM",
-      "title": "Knowledgebase Tenant Name",
-      "coloring": {
-        "colorMapRef": "SEwVXM",
-        "changeHash": "0.8473649735951572",
-        "hasValueColors": false
-      }
-    },
-    "qMetaDef": {
-      "title": "Knowledgebase Tenant Name",
-      "description": "",
-      "tags": []
-    }
-  },
-  {
-    "qInfo": {
       "qId": "17c91ee1-b756-41bb-9ee9-2ec8f06ad908",
       "qType": "dimension"
     },
@@ -749,6 +721,33 @@
     },
     "qMetaDef": {
       "title": "Application Id",
+      "description": "",
+      "tags": []
+    }
+  },
+  {
+    "qInfo": {
+      "qId": "TTuJU",
+      "qType": "dimension"
+    },
+    "qDim": {
+      "qGrouping": "H",
+      "qFieldDefs": [
+        "Knowledgebase Name",
+        "Document Name"
+      ],
+      "qFieldLabels": [],
+      "qAlias": "Knowledgebase\u003eDocument",
+      "qOrigin": "PROGRAM",
+      "title": "Knowledgebase\u003eDocument",
+      "coloring": {
+        "changeHash": "0.4804471784462263",
+        "hasValueColors": false,
+        "colorMapRef": "TTuJU"
+      }
+    },
+    "qMetaDef": {
+      "title": "Knowledgebase\u003eDocument",
       "description": "",
       "tags": []
     }
