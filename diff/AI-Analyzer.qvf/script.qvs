@@ -19,7 +19,134 @@ SET DayNames='Mon;Tue;Wed;Thu;Fri;Sat;Sun';
 SET LongDayNames='Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday';
 SET NumericalAbbreviation='3:k;6:M;9:G;12:T;15:P;18:E;21:Z;24:Y;-3:m;-6:μ;-9:n;-12:p;-15:f;-18:a;-21:z;-24:y';
 
+///$tab Subroutines
+Sub multiTenantLogic
 
+if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
+	FOR i = NoOfTables() - 1 TO 0 STEP -1
+        LET vTableName = TableName($(i));
+        TRACE Storing table: $(vTableName);
+        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
+        DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
+    NEXT i
+
+        tables_to_pull:
+        load * inline [
+        table_name
+        Fact
+        LinkTable
+        Quota
+        Spaces
+        Assistants
+        Knowledgebases
+        Applications
+        Feedback
+        Citations
+        KB_Documents
+        ];
+        // Assistants_KB_Link is no longer a table: the assistant <-> knowledge base rows are in LinkTable.
+        // All child apps must run this script version, otherwise their stored tables will not fit this data model.
+
+        let vTableCount = NoOfRows('tables_to_pull');
+        
+
+
+        // loop through every tenant folder
+        for each vTenantPath in DirList('$(vMulti_Tenant_Storage_Location)')
+                trace *** Pulling data for $(vTenantId_FromStorage). ***;
+                tenants_pulled:
+                load
+                    subfield('$(vTenantPath)','/',-2) as tenant_pulled
+                autogenerate 1;
+
+                for i = 0 to ($(vTableCount) - 1)
+                    let vTable = peek('table_name',$(i),'tables_to_pull');
+                    trace vTable = $(vTable);
+                    for each vFile in FileList('$(vTenantPath)')
+                        trace $(vTable), vFile = $(vFile);
+                        vTableNameFromFile = subfield(subfield('$(vFile)','/',-1),'.',1);
+                        trace vTableNameFromFile = $(vTableNameFromFile);
+                        if '$(vTableNameFromFile)' = '$(vTable)' then
+                            if IsNull(TableNumber('$(vTable)')) then
+                                [$(vTable)]:
+                                load
+                                    *
+                                from [$(vFile)](qvd);
+                            else
+                                concatenate($(vTable))
+                                load
+                                    *
+                                from [$(vFile)](qvd);
+                        end if
+                        end if
+                    next vFile
+                next i 
+        next vTenantPath
+
+        drop table tables_to_pull;
+        
+        /*
+        Calendar
+        */
+        if alt(NoOfRows('Fact'),0) > 0 then
+
+                cal_MaxDate:
+                load
+                    max(Date) as maxDate
+                resident Fact;
+
+                let vMaxDate = Peek('maxDate',0,'cal_MaxDate');
+                    drop table cal_MaxDate;
+
+                cal_MinDate:
+                load
+                    min(Date) as minDate
+                resident Fact;
+
+                let vMinDate = num(monthstart(peek('minDate',0,'cal_MinDate')));
+                    drop table cal_MinDate;
+
+                for i = 0 to ($(vMaxDate) - $(vMinDate))
+
+                    Calendar_tmp:
+                    load
+                        date($(vMinDate)+$(i)) as Date
+                    AutoGenerate(1);
+
+                next i
+
+
+                Calendar:
+                load *
+                    ,autonumber([Year-Month])				as [Month Serial]
+                ;
+                load
+                    Date
+                    ,day(Date)								as [Day of Month]
+                    ,date(monthstart(Date),'YYYY-MMM') 		as [Year-Month]
+                    ,month(Date) 							as [Month]
+                    ,year(Date) 							as [Year]
+                    ,'Q'&quarter(Date) 						as [Quarter]
+                    ,'Q'&quarter(Date)&'-'&year(Date) 		as [Quarter-Year]
+                resident Calendar_tmp;    
+                    drop table Calendar_tmp;
+
+                let vTableRowCount = alt(NoOfRows('Calendar'),0);
+                trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
+        end if
+
+elseif vu_multi_tenant_enabled = 1 then
+	FOR i = NoOfTables() - 1 TO 0 STEP -1
+        LET vTableName = TableName($(i));
+        TRACE Storing table: $(vTableName);
+        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
+        //DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
+    NEXT i
+else
+    exit script;
+end if
+
+End Sub
  
 ///$tab Variable Set Up / Config
 /*
@@ -76,13 +203,12 @@ LET v90BackGMT				 	= Date(Today(1) - 90);
 SET vu_initial_days_back 		= 90;
 let vu_initial_date             = date(floor(monthstart(now()-$(vu_initial_days_back))),'YYYY-MM-DD');
 //let vu_initial_date             = date(floor(now()-$(vu_initial_days_back)),'YYYY-MM-DD')&'T00:00:00Z';
-let vu_initial_date_param       = '&filter=createdAt%20ge%20%22'&replace($(vu_initial_date)&'T00:00:00Z',':','%3A')&'%22';
+
 
     trace ------;
     trace vu_initial_date = $(vu_initial_date);
     trace ------;
-    trace vu_initial_date_param = $(vu_initial_date_param);
-    trace ------;
+
 
 LET vInitialDaysBack			= If($(vu_initial_days_back)>0 AND $(vu_initial_days_back)<=90,Date(Today(1) - $(vu_initial_days_back)),$(v90BackGMT)); // If there is an initial days back setting that is between 0 and 90, set it, otherwise set it to 90
 LET vInitialDaysBack			= If(Date('$(vInitialDaysBack)')<=Date('$(vAuditQueryAddedDate)'),Date('$(vAuditQueryAddedDate)'),Date('$(vInitialDaysBack)')); // reset to October 1st 2024 if less than setting to account for when query event data was added
@@ -133,7 +259,7 @@ SET vFeedbackLookbackDays						= 10;
 // version of this script (without the fields this version needs) triggers a clean full rebuild instead of an error.
 sub CheckQvdField(vCheckQvd, vCheckField)
     let vQvdHasField = 0;
-    for vFi = 0 to QvdNoOfFields('$(vCheckQvd)') - 1
+    for vFi = 1 to QvdNoOfFields('$(vCheckQvd)')
         if QvdFieldName('$(vCheckQvd)', $(vFi)) = '$(vCheckField)' then
             let vQvdHasField = 1;
         end if
@@ -143,30 +269,44 @@ end sub
 // Helper for the feedback / citation extracts (7b, 7c): reads only the next-page link of the AI messages
 // page in vParams and sets vParams / vNextURLRows. Used when a page could not be read with the feedback or
 // citation nodes (a page that has none of them can make that query fail).
+// The read is tried up to 3 times. If it still fails, the paging stops here and vExtractComplete is set to 0,
+// so the calling extract keeps its previous QVD instead of storing a partial result.
 sub GetAIMessagesNextPage
     let vNextURLRows = 0;
-    set ErrorMode = 0;
 
-    RestConnectorMasterTable:
-    SQL SELECT
-        "__KEY_root",
-        (SELECT
-            "__KEY_links",
-            "__FK_links",
+    for vPgTry = 1 to 3
+        set ErrorMode = 0;
+
+        RestConnectorMasterTable:
+        SQL SELECT
+            "__KEY_root",
             (SELECT
-                "href" AS "href_pg_next",
-                "__FK_next"
-            FROM "next" FK "__FK_next")
-        FROM "links" PK "__KEY_links" FK "__FK_links")
-    FROM JSON (wrap on) "root" PK "__KEY_root"
-        WITH CONNECTION (
-            URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
-    );
+                "__KEY_links",
+                "__FK_links",
+                (SELECT
+                    "href" AS "href_pg_next",
+                    "__FK_next"
+                FROM "next" FK "__FK_next")
+            FROM "links" PK "__KEY_links" FK "__FK_links")
+        FROM JSON (wrap on) "root" PK "__KEY_root"
+            WITH CONNECTION (
+                URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
+        );
 
-    set ErrorMode = 1;
+        set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vPgTry) < 3 then
+            trace Next-page read failed (attempt $(vPgTry) of 3), retrying: $(vParams);
+            sleep 2000;
+        end if
+    next vPgTry
 
     if IsNull(TableNumber('RestConnectorMasterTable')) then
-        trace *** WARNING: could not read AI messages page ($(vParams)), stopping this extract here. ***;
+        let vExtractComplete = 0;
+        trace *** WARNING: could not read AI messages page ($(vParams)) after 3 attempts, stopping this extract here and keeping the previous QVD. ***;
     else
         if FieldNumber('href_pg_next','RestConnectorMasterTable') > 0 then
             NextURL:
@@ -508,7 +648,6 @@ end sub
     end if
 
 
-
 ///$tab Tenant Info and Initial Checks
 /*
 	Check to see if cross regional inference is turned on, exit script if it is not
@@ -706,7 +845,7 @@ drop table license_and_capability_bank_id;
         FROM "data" PK "__KEY_data" FK "__FK_data")
     FROM JSON (wrap on) "root" PK "__KEY_root"
        WITH CONNECTION (
-       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistants-gateway&eventType=com.qlik.v1.thread.message.created$(vAnswersLegacyAnswersAuditQVD_DateFilter)"
+       URL "https://$(vTenantName)/api/v1/audits?limit=1&sort=-eventTime&source=com.qlik/assistants-gateway&eventType=com.qlik.v1.thread.message.created$(vAnswersAuditQVD_DateFilter)"
     );
     [tmp]:
     LOAD	
@@ -751,6 +890,7 @@ drop table license_and_capability_bank_id;
     let vDataExists_MCPAuditData = alt(peek('recordCount',0,'MCPAuditData_recordCheck'),0);
     drop table MCPAuditData_recordCheck;
     
+
 ///$tab Extract QVDs
 /*
 	1. Users QVD
@@ -1906,6 +2046,9 @@ if $(vDataExists_AgenticAnswersMessages) > 0 then
 let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersFeedbackQVD_MaxTimestamp)',':','%3A') & '%22';
 trace vFeedback params = $(vParams);
 
+    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    let vExtractComplete = 1;
+
     Feedback_tmp1:
     load * inline [placeholderFeedback];
 
@@ -1913,7 +2056,9 @@ trace vFeedback params = $(vParams);
         let vNextURLRows = 0;
 
         // a page without any feedback has no "feedback" node, which can make this query fail:
-        // errors are tolerated for this call only, and such a page is paged past with GetAIMessagesNextPage
+        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
+        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        for vFbTry = 1 to 3
         set ErrorMode = 0;
 
         RestConnectorMasterTable:
@@ -1949,7 +2094,18 @@ trace vFeedback params = $(vParams);
                 URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
         );
 
+        // capture before anything else resets it; ';' would end the trace statement early
+        let vFbError = replace(ScriptErrorDetails, ';', ',');
         set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vFbTry) < 3 then
+            trace Extract step 7b: feedback query failed (attempt $(vFbTry) of 3), retrying. Error: $(vFbError);
+            sleep 2000;
+        end if
+        next vFbTry
 
         if IsNull(TableNumber('RestConnectorMasterTable')) then
 
@@ -2021,6 +2177,8 @@ trace vFeedback params = $(vParams);
 
     Loop While $(vNextURLRows)>0;
 
+    if $(vExtractComplete) = 1 then
+
     // Incremental: keep stored feedback from before the re-read window.
     // Rows inside the window are replaced by the fresh pull, so changed or removed votes do not linger.
     if $(vAnswersFeedbackQVD_Exists) = 1 then
@@ -2045,6 +2203,11 @@ if $(vTableRowCount) > 0 then
     drop field placeholderFeedback from Feedback_tmp1;
     store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
 end if
+
+    else
+        // a page could not be read, so the pull is partial: storing it would delete the stored votes inside the window
+        trace *** WARNING: Extract step 7b, Agentic Feedback: extract incomplete, previous QVD kept unchanged. ***;
+    end if
 drop table Feedback_tmp1;
 
 else
@@ -2072,6 +2235,9 @@ if $(vDataExists_AgenticAnswersMessages) > 0 then
 let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersCitationsQVD_MaxTimestamp)',':','%3A') & '%22';
 trace vCitations params = $(vParams);
 
+    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    let vExtractComplete = 1;
+
     Citations_tmp1:
     load * inline [placeholderCitation];
 
@@ -2079,7 +2245,9 @@ trace vCitations params = $(vParams);
         let vNextURLRows = 0;
 
         // a page without any citation has no "metadata.sources" node, which can make this query fail:
-        // errors are tolerated for this call only, and such a page is paged past with GetAIMessagesNextPage
+        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
+        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        for vCitTry = 1 to 3
         set ErrorMode = 0;
 
         RestConnectorMasterTable:
@@ -2125,6 +2293,15 @@ trace vCitations params = $(vParams);
         // capture before anything else resets it; ';' would end the trace statement early
         let vCitError = replace(ScriptErrorDetails, ';', ',');
         set ErrorMode = 1;
+
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            exit for;
+        end if
+        if $(vCitTry) < 3 then
+            trace Extract step 7c: citations query failed (attempt $(vCitTry) of 3), retrying. Error: $(vCitError);
+            sleep 2000;
+        end if
+        next vCitTry
 
         if IsNull(TableNumber('RestConnectorMasterTable')) then
 
@@ -2211,11 +2388,19 @@ trace vCitations params = $(vParams);
 
     Loop While $(vNextURLRows)>0;
 
+    if $(vExtractComplete) = 1 then
+
     if $(vAnswersCitationsQVD_Exists) = 1 then
         if FieldNumber('cit_message_id','Citations_tmp1') > 0 then
+            Citations_FreshIds_tmp:
+                NoConcatenate LOAD DISTINCT 
+                cit_message_id as cit_fresh_message_id
+            RESIDENT Citations_tmp1;
+
             concatenate (Citations_tmp1)
             LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd] (qvd)
-            where not Exists([cit_message_id]);
+            where not Exists(cit_fresh_message_id, cit_message_id);
+            drop table Citations_FreshIds_tmp;
         else
             concatenate (Citations_tmp1)
             LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd] (qvd);
@@ -2231,6 +2416,11 @@ if $(vTableRowCount) > 0 then
     drop field placeholderCitation from Citations_tmp1;
     store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
 end if
+
+    else
+        // a page could not be read: storing the partial pull would move the citation watermark past unread messages
+        trace *** WARNING: Extract step 7c, KB document citations: extract incomplete, previous QVD kept unchanged so the next reload re-reads from the same watermark. ***;
+    end if
 drop table Citations_tmp1;
 
 else
@@ -2282,7 +2472,7 @@ if $(vKBDocumentsQVD_Exists) = 1 then
     RESIDENT KB_Ids_tmp
     WHERE alt(kb_last_indexed,0) > ApplyMap('Map_KB_LastRead', kb_full_id, -1);
 
-    drop table Map_KB_LastRead;
+    //drop table Map_KB_LastRead;
 
 else
 
@@ -2421,7 +2611,8 @@ trace vAnswersLegacyAnswersQuestionsQVD_DateFilter = $(vAnswersLegacyAnswersQues
 if $(vLegacyFeedbackQVD_Exists) = 1 and $(vLegacyCitationsQVD_Exists) = 1 then
 	let vLegacyInteractions_DateFilter = '$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)';
 else
-	let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22' & date(floor(monthstart(now(),-2)),'YYYY-MM-DD') & 'T00%3A00%3A00Z%22';
+	//let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22$(vu_initial_date)T00%3A00%3A00Z%22';
+    let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22' & date(floor(timestamp#('$(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp)','YYYY-MM-DDThh:mm:ssZ')) - $(vFeedbackLookbackDays),'YYYY-MM-DD') & 'T00%3A00%3A00Z%22';
 end if
 trace vLegacyInteractions_DateFilter = $(vLegacyInteractions_DateFilter);
 
@@ -5306,133 +5497,7 @@ trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
 
 
 ///$tab Multi-Tenant Logic
-Sub multiTenantLogic
 
-if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
-	FOR i = NoOfTables() - 1 TO 0 STEP -1
-        LET vTableName = TableName($(i));
-        TRACE Storing table: $(vTableName);
-        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
-        DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
-    NEXT i
-
-        tables_to_pull:
-        load * inline [
-        table_name
-        Fact
-        LinkTable
-        Quota
-        Spaces
-        Assistants
-        Knowledgebases
-        Applications
-        Feedback
-        Citations
-        KB_Documents
-        ];
-        // Assistants_KB_Link is no longer a table: the assistant <-> knowledge base rows are in LinkTable.
-        // All child apps must run this script version, otherwise their stored tables will not fit this data model.
-
-        let vTableCount = NoOfRows('tables_to_pull');
-        
-
-
-        // loop through every tenant folder
-        for each vTenantPath in DirList('$(vMulti_Tenant_Storage_Location)')
-                trace *** Pulling data for $(vTenantId_FromStorage). ***;
-                tenants_pulled:
-                load
-                    subfield('$(vTenantPath)','/',-2) as tenant_pulled
-                autogenerate 1;
-
-                for i = 0 to ($(vTableCount) - 1)
-                    let vTable = peek('table_name',$(i),'tables_to_pull');
-                    trace vTable = $(vTable);
-                    for each vFile in FileList('$(vTenantPath)')
-                        trace $(vTable), vFile = $(vFile);
-                        vTableNameFromFile = subfield(subfield('$(vFile)','/',-1),'.',1);
-                        trace vTableNameFromFile = $(vTableNameFromFile);
-                        if '$(vTableNameFromFile)' = '$(vTable)' then
-                            if IsNull(TableNumber('$(vTable)')) then
-                                [$(vTable)]:
-                                load
-                                    *
-                                from [$(vFile)](qvd);
-                            else
-                                concatenate($(vTable))
-                                load
-                                    *
-                                from [$(vFile)](qvd);
-                        end if
-                        end if
-                    next vFile
-                next i 
-        next vTenantPath
-
-        drop table tables_to_pull;
-        
-        /*
-        Calendar
-        */
-        if alt(NoOfRows('Fact'),0) > 0 then
-
-                cal_MaxDate:
-                load
-                    max(Date) as maxDate
-                resident Fact;
-
-                let vMaxDate = Peek('maxDate',0,'cal_MaxDate');
-                    drop table cal_MaxDate;
-
-                cal_MinDate:
-                load
-                    min(Date) as minDate
-                resident Fact;
-
-                let vMinDate = num(monthstart(peek('minDate',0,'cal_MinDate')));
-                    drop table cal_MinDate;
-
-                for i = 0 to ($(vMaxDate) - $(vMinDate))
-
-                    Calendar_tmp:
-                    load
-                        date($(vMinDate)+$(i)) as Date
-                    AutoGenerate(1);
-
-                next i
-
-
-                Calendar:
-                load *
-                    ,autonumber([Year-Month])				as [Month Serial]
-                ;
-                load
-                    Date
-                    ,day(Date)								as [Day of Month]
-                    ,date(monthstart(Date),'YYYY-MMM') 		as [Year-Month]
-                    ,month(Date) 							as [Month]
-                    ,year(Date) 							as [Year]
-                    ,'Q'&quarter(Date) 						as [Quarter]
-                    ,'Q'&quarter(Date)&'-'&year(Date) 		as [Quarter-Year]
-                resident Calendar_tmp;    
-                    drop table Calendar_tmp;
-
-                let vTableRowCount = alt(NoOfRows('Calendar'),0);
-                trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
-        end if
-
-elseif vu_multi_tenant_enabled = 1 then
-	FOR i = NoOfTables() - 1 TO 0 STEP -1
-        LET vTableName = TableName($(i));
-        TRACE Storing table: $(vTableName);
-        STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
-        //DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
-    NEXT i
-else
-    exit script;
-end if
-
-End Sub
 
 call multiTenantLogic;
 ///$tab EXIT

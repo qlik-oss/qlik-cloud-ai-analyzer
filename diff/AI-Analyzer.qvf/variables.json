@@ -484,30 +484,42 @@
   },
   {
     "qInfo": {
-      "qId": "85b6d6e7-723b-4f79-a120-5c5ddb608b7c",
+      "qId": "ea2e002e-9a03-4099-92a8-7ee35b2c65ef",
       "qType": "variable"
     },
     "qMetaDef": {},
-    "qName": "vFi",
+    "qName": "vu_initial_date_param",
     "qNumberPresentation": {
       "qType": "U",
       "qnDec": 10,
       "qUseThou": 0
     },
-    "qDefinition": "9"
+    "qDefinition": "\u0026filter=createdAt%20ge%20%222016T00%3A00%3A00Z%22"
   },
   {
     "qInfo": {
-      "qId": "49ea9568-6e38-432e-a08d-dd84135390c1",
+      "qId": "cf791459-b240-45c9-a959-55d52188e73c",
       "qType": "variable"
     },
     "qMetaDef": {},
-    "qName": "vQvdHasField",
+    "qName": "vFbTry",
     "qNumberPresentation": {
       "qType": "U",
       "qnDec": 10,
       "qUseThou": 0
+    }
+  },
+  {
+    "qInfo": {
+      "qId": "e47121a5-deb8-4775-adff-1a7d61142bb8",
+      "qType": "variable"
     },
-    "qDefinition": "0"
+    "qMetaDef": {},
+    "qName": "vCitTry",
+    "qNumberPresentation": {
+      "qType": "U",
+      "qnDec": 10,
+      "qUseThou": 0
+    }
   }
 ]
