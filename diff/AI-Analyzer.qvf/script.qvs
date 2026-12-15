@@ -27,7 +27,7 @@ if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
         LET vTableName = TableName($(i));
         TRACE Storing table: $(vTableName);
         STORE [$(vTableName)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vTableName).qvd] (qvd);
-        DROP TABLE [$(vTableName)];   // Uncomment to drop after storing
+        DROP TABLE [$(vTableName)];
     NEXT i
 
         tables_to_pull:
@@ -53,7 +53,7 @@ if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
 
         // loop through every tenant folder
         for each vTenantPath in DirList('$(vMulti_Tenant_Storage_Location)')
-                trace *** Pulling data for $(vTenantId_FromStorage). ***;
+                trace *** Pulling data for $(vTenantPath). ***;
                 tenants_pulled:
                 load
                     subfield('$(vTenantPath)','/',-2) as tenant_pulled
@@ -154,7 +154,7 @@ End Sub
     to an existing Qlik Cloud API for this tenant.  A good connection to choose is the connection
     used by the other monitoring apps.
 */
-let vDataConnection 			= ''; //'space name:connection name'
+let vDataConnection 			= ':monitoring_apps_REST'; //'space name:connection name'
 
 
 LIB CONNECT TO '$(vDataConnection)';
@@ -166,7 +166,7 @@ LET vQVDSpaceName				= '';
 /*
 	3. Enter the name of the folder you wish to store the QVDs in.
 */
-LET vQVDFolderName				= '';
+LET vQVDFolderName				= 'AI Monitoring QVDs';
 /*
 	4. No need to change this variable, by default it will use the information from #2 and #3
 */
@@ -268,9 +268,9 @@ end sub
 
 // Helper for the feedback / citation extracts (7b, 7c): reads only the next-page link of the AI messages
 // page in vParams and sets vParams / vNextURLRows. Used when a page could not be read with the feedback or
-// citation nodes (a page that has none of them can make that query fail).
-// The read is tried up to 3 times. If it still fails, the paging stops here and vExtractComplete is set to 0,
-// so the calling extract keeps its previous QVD instead of storing a partial result.
+// citation nodes after 3 attempts (a real error: a page without feedback or citations reads without error).
+// The read is tried up to 3 times. If it still fails, the paging stops here. Either way vExtractComplete
+// is set to 0, so the calling extract keeps its previous QVD instead of storing a partial result.
 sub GetAIMessagesNextPage
     let vNextURLRows = 0;
 
@@ -304,10 +304,14 @@ sub GetAIMessagesNextPage
         end if
     next vPgTry
 
+    // the page's feedback / citations were not read either way, so the extract is incomplete
+    // and the previous QVD is kept
+    let vExtractComplete = 0;
+
     if IsNull(TableNumber('RestConnectorMasterTable')) then
-        let vExtractComplete = 0;
         trace *** WARNING: could not read AI messages page ($(vParams)) after 3 attempts, stopping this extract here and keeping the previous QVD. ***;
     else
+        trace *** WARNING: AI messages page ($(vParams)) paged past without its feedback / citations, keeping the previous QVD. ***;
         if FieldNumber('href_pg_next','RestConnectorMasterTable') > 0 then
             NextURL:
             LOAD
@@ -2046,7 +2050,7 @@ if $(vDataExists_AgenticAnswersMessages) > 0 then
 let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersFeedbackQVD_MaxTimestamp)',':','%3A') & '%22';
 trace vFeedback params = $(vParams);
 
-    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    // 1 while every page was read; set to 0 when a page's feedback / citations could not be read (see GetAIMessagesNextPage)
     let vExtractComplete = 1;
 
     Feedback_tmp1:
@@ -2055,9 +2059,9 @@ trace vFeedback params = $(vParams);
     Do
         let vNextURLRows = 0;
 
-        // a page without any feedback has no "feedback" node, which can make this query fail:
-        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
-        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        // a page without any feedback reads without error, so a failure here is a real error (timeout, rate limit...):
+        // the query is retried up to 3 times, errors are tolerated for these calls only, and a page that still
+        // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vFbTry = 1 to 3
         set ErrorMode = 0;
 
@@ -2235,7 +2239,7 @@ if $(vDataExists_AgenticAnswersMessages) > 0 then
 let vParams = 'limit=100&filter=type%20eq%20%22ai%22%20and%20createdAt%20ge%20%22' & replace('$(vAnswersCitationsQVD_MaxTimestamp)',':','%3A') & '%22';
 trace vCitations params = $(vParams);
 
-    // 1 while every page was read; set to 0 when a page could not be read at all (see GetAIMessagesNextPage)
+    // 1 while every page was read; set to 0 when a page's feedback / citations could not be read (see GetAIMessagesNextPage)
     let vExtractComplete = 1;
 
     Citations_tmp1:
@@ -2244,9 +2248,9 @@ trace vCitations params = $(vParams);
     Do
         let vNextURLRows = 0;
 
-        // a page without any citation has no "metadata.sources" node, which can make this query fail:
-        // the query is retried up to 3 times (transient errors such as timeouts / rate limits), errors are
-        // tolerated for these calls only, and a page that still fails is paged past with GetAIMessagesNextPage
+        // a page without any citation reads without error, so a failure here is a real error (timeout, rate limit...):
+        // the query is retried up to 3 times, errors are tolerated for these calls only, and a page that still
+        // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vCitTry = 1 to 3
         set ErrorMode = 0;
 
@@ -2305,7 +2309,7 @@ trace vCitations params = $(vParams);
 
         if IsNull(TableNumber('RestConnectorMasterTable')) then
 
-            // expected on a page without citations; anything else (timeout, rate limit, schema) shows here
+            // a real error (timeout, rate limit, schema...): the extract is marked incomplete and the previous QVD kept
             trace Extract step 7c: citations query failed for this page ($(vParams)), paging past it. Error: $(vCitError);
             call GetAIMessagesNextPage;
 
@@ -2436,8 +2440,10 @@ end if
     The endpoint has no date filter, so incremental works per knowledge base: a KB is only re-read when it has never
     been read, or its lastIndexedAt (from the Knowledgebases extract) is newer than the time it was last read.
     Rows of unchanged KBs come from the previous QVD; rows of deleted KBs are dropped.
-    The endpoint sometimes fails under load, so each call is tried twice; a KB that fails keeps its previous rows
-    and is counted, not fatal.
+    The response is paged with a bare cursor in the root "next" field; the next page is read from
+    .../documents?next=<cursor> until "next" is missing or empty.
+    The endpoint sometimes fails under load, so each call is tried twice; a KB with any page that fails keeps its
+    previous rows and is counted, not fatal.
     Multi-tenant: [Tenant Name] / [Tenant ID] on every row, kb_id is prefixed with the tenant id.
 */
 if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
@@ -2498,63 +2504,124 @@ for vKBi = 0 to $(vKBCount)-1
     // taken before the call so an index that finishes during the call is picked up next reload
     let vKBPullTime = num(now(1),'0.000000');
 
-    for vKBTry = 1 to 2
+    // pages of this KB are collected here and only kept when every page was read
+    KB_Docs_kb:
+    NoConcatenate
+    load * inline [placeholderKBDoc];
 
-        RestConnectorMasterTable:
-        SQL SELECT
-            "__KEY_root",
-            (SELECT
-                "source" AS "doc_name",
-                "size" AS "doc_size",
-                "lastIndexed" AS "doc_last_indexed",
-                "lastModified" AS "doc_last_modified",
-                "explicitPages" AS "doc_pages",
-                "__FK_documents"
-            FROM "documents" FK "__FK_documents")
-        FROM JSON (wrap on) "root" PK "__KEY_root"
-            WITH CONNECTION (
-                URL "https://$(vTenantName)/api/v1/knowledgebases/$(vKBLoopId)/documents"
-        );
+    // the documents endpoint pages with a bare cursor in the root "next" field: ...documents?next=<cursor>
+    let vKBDocsCursor = '';
+    let vKBDocsQuery = '';
+    let vKBDocsFailed = 0;
+    let vKBDocsPages = 0;
+
+    Do
+        let vKBDocsNext = '';
+
+        for vKBTry = 1 to 2
+
+            RestConnectorMasterTable:
+            SQL SELECT
+                "next" AS "kb_docs_next",
+                "__KEY_root",
+                (SELECT
+                    "source" AS "doc_name",
+                    "size" AS "doc_size",
+                    "lastIndexed" AS "doc_last_indexed",
+                    "lastModified" AS "doc_last_modified",
+                    "explicitPages" AS "doc_pages",
+                    "__FK_documents"
+                FROM "documents" FK "__FK_documents")
+            FROM JSON (wrap on) "root" PK "__KEY_root"
+                WITH CONNECTION (
+                    URL "https://$(vTenantName)/api/v1/knowledgebases/$(vKBLoopId)/documents$(vKBDocsQuery)"
+            );
+
+            if not IsNull(TableNumber('RestConnectorMasterTable')) then
+                exit for;
+            end if
+            sleep 2000;
+
+        next vKBTry
 
         if not IsNull(TableNumber('RestConnectorMasterTable')) then
-            exit for;
+
+            let vKBDocsPages = $(vKBDocsPages) + 1;
+
+            KB_Docs_page:
+            LOAD
+                '$(vTenantName)'			as [Tenant Name],
+                '$(vTenantId)'				as [Tenant ID],
+                '$(vTenantId)|$(vKBLoopId)'	as kb_id,
+                [doc_name],
+                [doc_size],
+                [doc_last_indexed],
+                [doc_last_modified],
+                [doc_pages],
+                $(vKBPullTime)				as %DateTime_KBDocs
+            RESIDENT RestConnectorMasterTable
+            WHERE NOT IsNull([__FK_documents]) and len([doc_name]) > 0;
+
+            if not IsNull(TableNumber('KB_Docs_page')) then
+                concatenate (KB_Docs_kb)
+                load * resident KB_Docs_page;
+                drop table KB_Docs_page;
+            end if
+
+            // next-page cursor (the field is missing or empty on the last page)
+            if FieldNumber('kb_docs_next','RestConnectorMasterTable') > 0 then
+                KB_Docs_Next:
+                NoConcatenate
+                LOAD [kb_docs_next] as kb_docs_next_cursor
+                RESIDENT RestConnectorMasterTable
+                WHERE len([kb_docs_next]) > 0;
+
+                if not IsNull(TableNumber('KB_Docs_Next')) then
+                    if alt(NoOfRows('KB_Docs_Next'),0) > 0 then
+                        let vKBDocsNext = Peek('kb_docs_next_cursor',0,'KB_Docs_Next');
+                    end if
+                    drop table KB_Docs_Next;
+                end if
+            end if
+
+            drop table RestConnectorMasterTable;
+
+            // guard against a cursor that points at the same page (would loop forever)
+            if len('$(vKBDocsNext)') > 0 and '$(vKBDocsNext)' = '$(vKBDocsCursor)' then
+                trace KB documents next cursor repeated for $(vKBLoopId), stopping paging;
+                let vKBDocsNext = '';
+            end if
+
+        else
+            let vKBDocsFailed = 1;
+            let vKBDocsNext = '';
+            trace KB documents call failed twice for $(vKBLoopId) (page $(vKBDocsPages)+1);
         end if
-        sleep 2000;
 
-    next vKBTry
+        let vKBDocsCursor = '$(vKBDocsNext)';
+        // the cursor is base64-like: encode the characters that are not URL-safe
+        let vKBDocsQuery = if(len('$(vKBDocsNext)') > 0,
+            '?next=' & Replace(Replace(Replace('$(vKBDocsNext)','+','%2B'),'/','%2F'),'=','%3D'), '');
 
-    if not IsNull(TableNumber('RestConnectorMasterTable')) then
+    Loop While len('$(vKBDocsNext)') > 0;
 
-        KB_Docs_page:
-        LOAD
-            '$(vTenantName)'			as [Tenant Name],
-            '$(vTenantId)'				as [Tenant ID],
-            '$(vTenantId)|$(vKBLoopId)'	as kb_id,
-            [doc_name],
-            [doc_size],
-            [doc_last_indexed],
-            [doc_last_modified],
-            [doc_pages],
-            $(vKBPullTime)				as %DateTime_KBDocs
-        RESIDENT RestConnectorMasterTable
-        WHERE NOT IsNull([__FK_documents]) and len([doc_name]) > 0;
+    if $(vKBDocsFailed) = 0 then
 
-        if not IsNull(TableNumber('KB_Docs_page')) then
+        if alt(NoOfRows('KB_Docs_kb'),0) > 0 then
             concatenate (KB_Docs_tmp1)
-            load * resident KB_Docs_page;
-            drop table KB_Docs_page;
+            load * resident KB_Docs_kb;
         end if
 
         // remember the read succeeded (a KB can legitimately have no documents)
         concatenate (KB_Refreshed_tmp)
         load '$(vTenantId)|$(vKBLoopId)' as kb_refreshed_id autogenerate(1);
 
-        drop table RestConnectorMasterTable;
-
     else
+        // a partly read KB keeps its previous rows (not marked refreshed)
         let vKBDocErrors = $(vKBDocErrors) + 1;
-        trace KB documents call failed twice for $(vKBLoopId);
     end if
+
+    drop table KB_Docs_kb;
 
 next vKBi
 
@@ -2604,16 +2671,21 @@ end if
 */
 trace vAnswersLegacyAnswersQuestionsQVD_DateFilter = $(vAnswersLegacyAnswersQuestionsQVD_DateFilter);
 
-// the interactions call also brings feedback and citations: until both of their QVDs exist, it reads the
-// default window (start of the month two months ago), so feedback / citations on questions already in the
-// questions QVD are picked up too. The questions themselves are unaffected: they still come only from the
-// threads read with the filter above.
-if $(vLegacyFeedbackQVD_Exists) = 1 and $(vLegacyCitationsQVD_Exists) = 1 then
-	let vLegacyInteractions_DateFilter = '$(vAnswersLegacyAnswersQuestionsQVD_DateFilter)';
-else
-	//let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22$(vu_initial_date)T00%3A00%3A00Z%22';
-    let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22' & date(floor(timestamp#('$(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp)','YYYY-MM-DDThh:mm:ssZ')) - $(vFeedbackLookbackDays),'YYYY-MM-DD') & 'T00%3A00%3A00Z%22';
-end if
+// the interactions call also brings feedback and citations. Its window starts at the day of the newest stored
+// question minus vFeedbackLookbackDays, on every reload:
+//   - users can vote (and reviewers set reviewStatus) after an interaction was first extracted, so the
+//     lookback re-reads recent interactions and picks up late or changed feedback (same as 7b). Re-read
+//     interactions replace their stored feedback / citations (legacy_reread_msg_id), so the overlap adds no
+//     duplicates. Votes cast more than vFeedbackLookbackDays after the answer are not picked up.
+//   - on upgrade from a version without the legacy feedback / citations QVDs, only vFeedbackLookbackDays of
+//     legacy feedback and citations are backfilled; questions before that keep no feedback / citations.
+//     This keeps the reload cost bounded: a QVD is only stored when it has rows, so on a tenant with no legacy
+//     feedback (or no citations) its QVD never exists, and a wider "until both QVDs exist" window would be
+//     re-read on every reload.
+//   - on a first or full reload the questions QVD is empty, its timestamp is vu_initial_date, so the window
+//     covers the whole initial period.
+// The questions themselves are unaffected: they still come only from the threads read with the filter above.
+let vLegacyInteractions_DateFilter = '?filter=createdAt%20ge%20%22' & date(floor(timestamp#('$(vAnswersLegacyAnswersQuestionsQVD_MaxTimestamp)','YYYY-MM-DDThh:mm:ssZ')) - $(vFeedbackLookbackDays),'YYYY-MM-DD') & 'T00%3A00%3A00Z%22';
 trace vLegacyInteractions_DateFilter = $(vLegacyInteractions_DateFilter);
 
 // /threads and /interactions are read page by page (links.next.href), vLegacyPageLimit rows per page
@@ -2819,8 +2891,12 @@ if $(vDataExists_LegacyAssistant) > 0 then
             let vLegacyError = replace(ScriptErrorDetails, ';', ',');
             set ErrorMode = 1;
 
+            // 1 when this page is read by the fallback below, which brings no feedback / citations
+            let vLegacyFallbackPage = 0;
+
             if IsNull(TableNumber('RestConnectorMasterTable')) then
 
+                let vLegacyFallbackPage = 1;
                 trace Extract step 8: interactions with feedback / sources could not be read for assistant $(vAssistantId), reading them without. Error: $(vLegacyError);
 
                 RestConnectorMasterTable:
@@ -2852,12 +2928,17 @@ if $(vDataExists_LegacyAssistant) > 0 then
 
             end if
 
-            // every interaction read in this window: its stored feedback / citations are replaced below
-            concatenate (legacy_reread_tmp)
-            LOAD distinct
-                '$(vTenantId)|'&[id]				as legacy_reread_msg_id
-            RESIDENT RestConnectorMasterTable
-            WHERE NOT IsNull([__FK_data]) and len([id]) > 0;
+            // every interaction read in this window: its stored feedback / citations are replaced below.
+            // Not for a fallback page: it has no fresh feedback / citations, so replacing would wipe the stored ones.
+            if $(vLegacyFallbackPage) = 0 then
+                concatenate (legacy_reread_tmp)
+                LOAD distinct
+                    '$(vTenantId)|'&[id]				as legacy_reread_msg_id
+                RESIDENT RestConnectorMasterTable
+                WHERE NOT IsNull([__FK_data]) and len([id]) > 0;
+            else
+                trace Extract step 8: fallback page for assistant $(vAssistantId), stored feedback / citations of its interactions are kept.;
+            end if
 
             // --- legacy feedback: one row per answer with a vote ---
             if FieldNumber('lfb_id','RestConnectorMasterTable') > 0 then
@@ -3042,8 +3123,6 @@ if $(vDataExists_LegacyAssistant) > 0 then
 
 	end if
     drop table legacy_assistants_tmp;
-	
-    drop field __PH_legacy_messages from legacy_messages_tmp;
 
     if $(vAnswersLegacyAnswersQuestionsQVD_Exists) = 1 then
 
@@ -3052,12 +3131,15 @@ if $(vDataExists_LegacyAssistant) > 0 then
         FROM [$(vQVDFullPath)ai_monitoring_Extract_LegacyQuestionsAndAnswers.qvd](qvd);
 
     end if
-	
+    
+    if NoOfFields('legacy_messages_tmp') > 1 then
+        drop field __PH_legacy_messages from legacy_messages_tmp;
+    end if
+
     legacy_messages_tmp2:
 	NoConcatenate load distinct *
     resident legacy_messages_tmp;
     	drop table legacy_messages_tmp;
-
 
 let vTableRowCount = 0;
 let vTableRowCount = alt(NoOfRows('legacy_messages_tmp2'),0);
@@ -5324,17 +5406,7 @@ if $(vKBDocRows) > 0 or $(vCitRows) > 0 then
     end if
 
     // per document: number of questions that cited it, and when it was last cited
-    Map_Doc_Cites:
-    mapping load * inline [
-    key, value
-    __no_doc__, 0
-    ];
-    Map_Doc_LastCited:
-    mapping load * inline [
-    key, value
-    __no_doc__, 0
-    ];
-
+    // (placeholder mapping tables only when there are no citations, so each map name is loaded once)
     if $(vCitRows) > 0 then
 
         // cited files that are no longer in the knowledge base (or whose KB is gone)
@@ -5367,6 +5439,19 @@ if $(vKBDocRows) > 0 or $(vCitRows) > 0 then
         mapping load tmp_doc_key, tmp_last_cited resident Doc_Totals_tmp;
 
         drop table Doc_Totals_tmp;
+
+    else
+
+        Map_Doc_Cites:
+        mapping load * inline [
+        key, value
+        __no_doc__, 0
+        ];
+        Map_Doc_LastCited:
+        mapping load * inline [
+        key, value
+        __no_doc__, 0
+        ];
 
     end if
 
