@@ -48,6 +48,93 @@ Sub StoreEmptyOptionalTables
     next vOptTable
 End Sub
 
+// Empty data model: keep every field so sheets show no data instead of "field not found" errors when a tenant has
+// no AI usage at all (script exits early) or has no data for some tables (e.g. questions but no feedback or knowledge bases).
+// Only tables that do not exist yet are created. Keep in sync with the final data model (Fact Table / Dimensions tabs)
+// when tables or fields change.
+Sub CreateEmptyDataModel
+    if IsNull(TableNumber('Fact')) then
+        NoConcatenate
+        [Fact]:
+        load * inline [
+        __KEY_thread_message_concat, Date, Thread Id, Message Id, Time, Question Asked By Id, Question Source, Quota Flag, Message Feedback, Matching Human Message Id, Message Source Id, Message Question, Content Id, Answer, Answers Error Flag, Question Count, Question Feedback, Question Cites Documents, __KEY_MCP_event, __KEY_tool, Tool Call Date, Tool Call Time, Tool Call Latency, Tool Call Name, Tool Call User Agent, Tool Call Error Message, Tool Call Error Count, Monthly Questions Limit, Questions Consumed (global), Questions Consumed (local), License Number, Question Asked By Name
+        ];
+    end if
+
+    if IsNull(TableNumber('LinkTable')) then
+        NoConcatenate
+        [LinkTable]:
+        load * inline [
+        __KEY_kb_document, __KEY_thread_message_concat, __KEY_space, __KEY_knowledgebase, __KEY_citation, __KEY_app, __KEY_assistant, __KEY_feedback, Tenant Name, Tenant ID
+        ];
+    end if
+
+    if IsNull(TableNumber('Applications')) then
+        NoConcatenate
+        [Applications]:
+        load * inline [
+        __KEY_app, sourceTable, Application Id, Application Name, Application Description, Application Last Reload Time, Application Created Date, Application Last Modified Date, Application Owner Id, Application Published?, Application Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Spaces')) then
+        NoConcatenate
+        [Spaces]:
+        load * inline [
+        __KEY_space, Space Id, Space Type, Space Owner Id, Space Name, Space Description, Space Created Date, Space Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Assistants')) then
+        NoConcatenate
+        [Assistants]:
+        load * inline [
+        __KEY_assistant, Assistant Id, Assistant Name, Assistant Description, Assistant Owner Id, Assistant Created DateTime, Assistant Updated DateTime, Assistant Legacy Flag, Assistant Application Id, Assistant Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Knowledgebases')) then
+        NoConcatenate
+        [Knowledgebases]:
+        load * inline [
+        __KEY_knowledgebase, Knowledgebase Id, Knowledgebase Name, File Count, Page Count, Text Size, Knowledgebase Owner Id, Knowledgebase Creator Id, Knowledgebase Description, Knowledgebase Created Date, Knowledgebase Last Index Date, Knowledgebase Owner Name, Knowledgebase Creator Name, Knowledgebase Space Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Feedback')) then
+        NoConcatenate
+        [Feedback]:
+        load * inline [
+        __KEY_feedback, Feedback Id, Feedback AI Message Id, Feedback Vote, Feedback Sentiment, Feedback Reason, Feedback Comment, Feedback Has Comment, Feedback Review Status, Feedback DateTime, Feedback Date, Feedback Year-Month, Feedback Week, Feedback Count
+        ];
+    end if
+
+    if IsNull(TableNumber('Citations')) then
+        NoConcatenate
+        [Citations]:
+        load * inline [
+        __KEY_citation, Citation Count, Citation Date
+        ];
+    end if
+
+    if IsNull(TableNumber('KB_Documents')) then
+        NoConcatenate
+        [KB_Documents]:
+        load * inline [
+        __KEY_kb_document, Document Name, Document Type, Document Size KB, Document Pages, Document Last Indexed, Document Last Modified, Document Citations, Document Last Cited, Days Since Last Cited, Days Since Indexed, Document Usage Status, Document In KB Count, Document Not Cited Count, Document Entry, Document Count
+        ];
+    end if
+
+    if IsNull(TableNumber('Calendar')) then
+        NoConcatenate
+        [Calendar]:
+        load * inline [
+        Date, Day of Month, Year-Month, Month, Year, Quarter, Quarter-Year, Month Serial
+        ];
+    end if
+
+End Sub
+
 Sub multiTenantLogic
 
 if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
@@ -4903,8 +4990,10 @@ if alt(NoOfRows('Fact_tmp1'),0) > 0 then
 	trace === Fact table step 6/6, Total: $(vTableRowCount) rows. ===;
 
 Else
-	trace === No fact table records produced, exiting script. ===;
+	trace === No fact table records produced, creating empty data model and exiting script. ===;
     drop tables AllFeedback_tmp, AllCitations_tmp;
+    drop table Fact_tmp1;
+    call CreateEmptyDataModel;
 	if vu_multi_tenant_enabled = 1 then
         call multiTenantLogic;
         exit script;
@@ -5626,6 +5715,9 @@ resident Calendar_tmp;
 
 let vTableRowCount = alt(NoOfRows('Calendar'),0);
 trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
+
+// tables without data (no feedback, knowledge bases, ...) still exist, empty, so that their fields are available
+call CreateEmptyDataModel;
 
 
 
