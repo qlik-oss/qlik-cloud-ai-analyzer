@@ -382,20 +382,6 @@
   },
   {
     "qInfo": {
-      "qId": "7b5bf6de-3b4a-4eff-96ea-92ac28341ae5",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vTenantId_FromStorage",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "wyEvZ_Xb9vajBFvU1Npc5gggxru6R_Ye"
-  },
-  {
-    "qInfo": {
       "qId": "28789b86-6f8a-4412-abc9-f59b67237617",
       "qType": "variable"
     },
@@ -481,20 +467,6 @@
       "qnDec": 10,
       "qUseThou": 0
     }
-  },
-  {
-    "qInfo": {
-      "qId": "ea2e002e-9a03-4099-92a8-7ee35b2c65ef",
-      "qType": "variable"
-    },
-    "qMetaDef": {},
-    "qName": "vu_initial_date_param",
-    "qNumberPresentation": {
-      "qType": "U",
-      "qnDec": 10,
-      "qUseThou": 0
-    },
-    "qDefinition": "\u0026filter=createdAt%20ge%20%222016T00%3A00%3A00Z%22"
   },
   {
     "qInfo": {

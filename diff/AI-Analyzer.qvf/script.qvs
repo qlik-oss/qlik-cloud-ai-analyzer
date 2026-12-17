@@ -20,9 +20,38 @@ SET LongDayNames='Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday';
 SET NumericalAbbreviation='3:k;6:M;9:G;12:T;15:P;18:E;21:Z;24:Y;-3:m;-6:μ;-9:n;-12:p;-15:f;-18:a;-21:z;-24:y';
 
 ///$tab Subroutines
+// Feedback and KB_Documents (and Citations) only exist when there is data. A tenant folder keeps its previous file
+// of a table that is missing now, and the parent app would load that stale file again. So a missing optional table
+// is stored empty (with its fields) first, and dropped again so the data model is not changed.
+Sub StoreEmptyOptionalTables
+    for each vOptTable in 'Feedback', 'Citations', 'KB_Documents'
+        if IsNull(TableNumber('$(vOptTable)')) then
+            if '$(vOptTable)' = 'Feedback' then
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_feedback, Feedback Id, Feedback AI Message Id, Feedback Vote, Feedback Sentiment, Feedback Reason, Feedback Comment, Feedback Has Comment, Feedback Review Status, Feedback DateTime, Feedback Date, Feedback Year-Month, Feedback Week, Feedback Count
+                ];
+            elseif '$(vOptTable)' = 'Citations' then
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_citation, Citation Count, Citation Date
+                ];
+            else
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_kb_document, Document Name, Document Type, Document Size KB, Document Pages, Document Last Indexed, Document Last Modified, Document Citations, Document Last Cited, Days Since Last Cited, Days Since Indexed, Document Usage Status, Document In KB Count, Document Not Cited Count, Document Entry, Document Count
+                ];
+            end if
+            STORE [$(vOptTable)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vOptTable).qvd] (qvd);
+            DROP TABLE [$(vOptTable)];
+        end if
+    next vOptTable
+End Sub
+
 Sub multiTenantLogic
 
 if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
+	call StoreEmptyOptionalTables;
 	FOR i = NoOfTables() - 1 TO 0 STEP -1
         LET vTableName = TableName($(i));
         TRACE Storing table: $(vTableName);
@@ -136,6 +165,7 @@ if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
         end if
 
 elseif vu_multi_tenant_enabled = 1 then
+	call StoreEmptyOptionalTables;
 	FOR i = NoOfTables() - 1 TO 0 STEP -1
         LET vTableName = TableName($(i));
         TRACE Storing table: $(vTableName);
@@ -2203,10 +2233,16 @@ let vTableRowCount = alt(NoOfRows('Feedback_tmp1'),0);
 
 trace === Extract step 7b, Agentic Feedback table - $(vTableRowCount) rows. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderFeedback from Feedback_tmp1;
-    store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
+// every page was read, so even an empty result replaces the stored QVD (last vote removed, ...):
+// an empty table with the real fields keeps the schema, otherwise the old rows would come back next reload
+if $(vTableRowCount) = 0 then
+    concatenate (Feedback_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, Feedback Id, Feedback Vote, Feedback Comment, Feedback Reason, Feedback Review Status, Feedback DateTime, __KEY_thread_message_concat, Feedback AI Message Id, %DateTime_Feedback
+    ];
 end if
+drop field placeholderFeedback from Feedback_tmp1;
+store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
 
     else
         // a page could not be read, so the pull is partial: storing it would delete the stored votes inside the window
@@ -2416,10 +2452,15 @@ let vTableRowCount = alt(NoOfRows('Citations_tmp1'),0);
 
 trace === Extract step 7c, KB document citations - $(vTableRowCount) rows. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderCitation from Citations_tmp1;
-    store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
+// every page was read, so even an empty result replaces the stored QVD (see 7b)
+if $(vTableRowCount) = 0 then
+    concatenate (Citations_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, __KEY_thread_message_concat, cit_message_id, cit_created, %DateTime_Citations, cit_kb_id, cit_doc_id, cit_datasource_id, cit_doc_name
+    ];
 end if
+drop field placeholderCitation from Citations_tmp1;
+store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
 
     else
         // a page could not be read: storing the partial pull would move the citation watermark past unread messages
@@ -2641,14 +2682,29 @@ let vTableRowCount = alt(NoOfRows('KB_Docs_tmp1'),0);
 
 trace === Extract step 7d, KB document inventory - $(vTableRowCount) rows, $(vKBCount) of $(vKBTotal) knowledge bases read, $(vKBDocErrors) failed. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderKBDoc from KB_Docs_tmp1;
-    store KB_Docs_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
+// the knowledge bases were read (or kept), so even an empty inventory replaces the stored QVD (see 7b)
+if $(vTableRowCount) = 0 then
+    concatenate (KB_Docs_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, kb_id, doc_name, doc_size, doc_last_indexed, doc_last_modified, doc_pages, %DateTime_KBDocs
+    ];
 end if
+drop field placeholderKBDoc from KB_Docs_tmp1;
+store KB_Docs_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
 drop table KB_Docs_tmp1;
 
 else
     trace === Extract step 7d, KB document inventory: no knowledge bases on this tenant, skipping ===;
+
+    // the last knowledge base was deleted: do not keep serving its documents from the previous QVD
+    if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd'),0) > 0 then
+        KB_Docs_empty_tmp:
+        load * inline [
+        Tenant Name, Tenant ID, kb_id, doc_name, doc_size, doc_last_indexed, doc_last_modified, doc_pages, %DateTime_KBDocs
+        ];
+        store KB_Docs_empty_tmp into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
+        drop table KB_Docs_empty_tmp;
+    end if
 end if
 
 
@@ -2679,8 +2735,8 @@ trace vAnswersLegacyAnswersQuestionsQVD_DateFilter = $(vAnswersLegacyAnswersQues
 //     duplicates. Votes cast more than vFeedbackLookbackDays after the answer are not picked up.
 //   - on upgrade from a version without the legacy feedback / citations QVDs, only vFeedbackLookbackDays of
 //     legacy feedback and citations are backfilled; questions before that keep no feedback / citations.
-//     This keeps the reload cost bounded: a QVD is only stored when it has rows, so on a tenant with no legacy
-//     feedback (or no citations) its QVD never exists, and a wider "until both QVDs exist" window would be
+//     This keeps the reload cost bounded: a QVD without rows counts as missing for the incremental window, so
+//     on a tenant with no legacy feedback (or no citations) a wider "until both QVDs exist" window would be
 //     re-read on every reload.
 //   - on a first or full reload the questions QVD is empty, its timestamp is vu_initial_date, so the window
 //     covers the whole initial period.
@@ -3097,10 +3153,15 @@ if $(vDataExists_LegacyAssistant) > 0 then
         let vTableRowCount = alt(NoOfRows('legacy_feedback_tmp'),0);
         trace === Extract step 8/14, Legacy Answers feedback table - $(vTableRowCount) rows. ===;
 
-        if $(vTableRowCount) > 0 then
-            drop field __PH_legacy_feedback from legacy_feedback_tmp;
-            store legacy_feedback_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd](qvd);
+        // all pages were read (a failed call stops the script), so even an empty result replaces the stored QVD (see 7b)
+        if $(vTableRowCount) = 0 then
+            concatenate (legacy_feedback_tmp)
+            load * inline [
+            Tenant Name, Tenant ID, Feedback Id, Feedback Vote, Feedback Comment, Feedback Reason, Feedback Review Status, Feedback DateTime, __KEY_thread_message_concat, Feedback AI Message Id, %DateTime_Feedback
+            ];
         end if
+        drop field __PH_legacy_feedback from legacy_feedback_tmp;
+        store legacy_feedback_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd](qvd);
         drop table legacy_feedback_tmp;
 
         // --- Legacy Answers KB document citations QVD ---
@@ -3113,10 +3174,14 @@ if $(vDataExists_LegacyAssistant) > 0 then
         let vTableRowCount = alt(NoOfRows('legacy_citations_tmp'),0);
         trace === Extract step 8/14, Legacy Answers KB document citations table - $(vTableRowCount) rows. ===;
 
-        if $(vTableRowCount) > 0 then
-            drop field __PH_legacy_citations from legacy_citations_tmp;
-            store legacy_citations_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd](qvd);
+        if $(vTableRowCount) = 0 then
+            concatenate (legacy_citations_tmp)
+            load * inline [
+            Tenant Name, Tenant ID, __KEY_thread_message_concat, cit_message_id, cit_created, %DateTime_Citations, cit_kb_id, cit_doc_id, cit_datasource_id, cit_doc_name
+            ];
         end if
+        drop field __PH_legacy_citations from legacy_citations_tmp;
+        store legacy_citations_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd](qvd);
         drop table legacy_citations_tmp;
 
         drop table legacy_reread_tmp;
@@ -5343,10 +5408,18 @@ drop table AllFeedback_tmp;
     so Sum([Citation Count]) by [Document Name] = number of questions whose answer cited that document.
     Qlik Answers + Qlik Answers (Legacy), see Fact step 0.
 */
+// The Citations table always exists, empty when nothing was cited, so [Citation Count] / [Citation Date]
+// exist as fields and the citation KPIs show 0 instead of falling back to a wrong value.
+Citations:
+NoConcatenate
+load * inline [
+__KEY_citation, Citation Count, Citation Date
+];
+
 if $(vAllCitationRows) > 0 then
 
-    Citations:
-    NoConcatenate LOAD
+    concatenate (Citations)
+    LOAD
         acit_key													as __KEY_citation,
         1															as [Citation Count],
         date(floor(min(acit_datetime)),'$(DateFormat)')			as [Citation Date]
@@ -5359,11 +5432,10 @@ if $(vAllCitationRows) > 0 then
     if $(vTableRowCount) > 0 then
         trace === Dimensions Step 7/9 - Citations table $(vTableRowCount) rows. ===;
     else
-        drop table Citations;
-        trace === Dimensions Step 7/9 - Citations table: no citations on questions in the Fact table, skipping ===;
+        trace === Dimensions Step 7/9 - Citations table: no citations on questions in the Fact table, empty table kept ===;
     end if
 else
-	trace === Dimensions Step 7/9 - Citations table: no data skipping ===;
+	trace === Dimensions Step 7/9 - Citations table: no data, empty table kept ===;
 end if
 
 
@@ -5583,6 +5655,11 @@ trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
 
 ///$tab Multi-Tenant Logic
 
+
+// loop counters of the extract retries: clear them so no value of this reload is saved with the app
+let vFbTry  = ;
+let vCitTry = ;
+let vKBTry  = ;
 
 call multiTenantLogic;
 ///$tab EXIT
