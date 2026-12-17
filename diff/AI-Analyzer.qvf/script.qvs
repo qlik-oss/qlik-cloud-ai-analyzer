@@ -20,9 +20,125 @@ SET LongDayNames='Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday';
 SET NumericalAbbreviation='3:k;6:M;9:G;12:T;15:P;18:E;21:Z;24:Y;-3:m;-6:μ;-9:n;-12:p;-15:f;-18:a;-21:z;-24:y';
 
 ///$tab Subroutines
+// Feedback and KB_Documents (and Citations) only exist when there is data. A tenant folder keeps its previous file
+// of a table that is missing now, and the parent app would load that stale file again. So a missing optional table
+// is stored empty (with its fields) first, and dropped again so the data model is not changed.
+Sub StoreEmptyOptionalTables
+    for each vOptTable in 'Feedback', 'Citations', 'KB_Documents'
+        if IsNull(TableNumber('$(vOptTable)')) then
+            if '$(vOptTable)' = 'Feedback' then
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_feedback, Feedback Id, Feedback AI Message Id, Feedback Vote, Feedback Sentiment, Feedback Reason, Feedback Comment, Feedback Has Comment, Feedback Review Status, Feedback DateTime, Feedback Date, Feedback Year-Month, Feedback Week, Feedback Count
+                ];
+            elseif '$(vOptTable)' = 'Citations' then
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_citation, Citation Count, Citation Date
+                ];
+            else
+                [$(vOptTable)]:
+                load * inline [
+                __KEY_kb_document, Document Name, Document Type, Document Size KB, Document Pages, Document Last Indexed, Document Last Modified, Document Citations, Document Last Cited, Days Since Last Cited, Days Since Indexed, Document Usage Status, Document In KB Count, Document Not Cited Count, Document Entry, Document Count
+                ];
+            end if
+            STORE [$(vOptTable)] INTO [$(vMulti_Tenant_Storage_Location)$(vTenantId)/$(vOptTable).qvd] (qvd);
+            DROP TABLE [$(vOptTable)];
+        end if
+    next vOptTable
+End Sub
+
+// Empty data model: keep every field so sheets show no data instead of "field not found" errors when a tenant has
+// no AI usage at all (script exits early) or has no data for some tables (e.g. questions but no feedback or knowledge bases).
+// Only tables that do not exist yet are created. Keep in sync with the final data model (Fact Table / Dimensions tabs)
+// when tables or fields change.
+Sub CreateEmptyDataModel
+    if IsNull(TableNumber('Fact')) then
+        NoConcatenate
+        [Fact]:
+        load * inline [
+        __KEY_thread_message_concat, Date, Thread Id, Message Id, Time, Question Asked By Id, Question Source, Quota Flag, Message Feedback, Matching Human Message Id, Message Source Id, Message Question, Content Id, Answer, Answers Error Flag, Question Count, Question Feedback, Question Cites Documents, __KEY_MCP_event, __KEY_tool, Tool Call Date, Tool Call Time, Tool Call Latency, Tool Call Name, Tool Call User Agent, Tool Call Error Message, Tool Call Error Count, Monthly Questions Limit, Questions Consumed (global), Questions Consumed (local), License Number, Question Asked By Name
+        ];
+    end if
+
+    if IsNull(TableNumber('LinkTable')) then
+        NoConcatenate
+        [LinkTable]:
+        load * inline [
+        __KEY_kb_document, __KEY_thread_message_concat, __KEY_space, __KEY_knowledgebase, __KEY_citation, __KEY_app, __KEY_assistant, __KEY_feedback, Tenant Name, Tenant ID
+        ];
+    end if
+
+    if IsNull(TableNumber('Applications')) then
+        NoConcatenate
+        [Applications]:
+        load * inline [
+        __KEY_app, sourceTable, Application Id, Application Name, Application Description, Application Last Reload Time, Application Created Date, Application Last Modified Date, Application Owner Id, Application Published?, Application Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Spaces')) then
+        NoConcatenate
+        [Spaces]:
+        load * inline [
+        __KEY_space, Space Id, Space Type, Space Owner Id, Space Name, Space Description, Space Created Date, Space Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Assistants')) then
+        NoConcatenate
+        [Assistants]:
+        load * inline [
+        __KEY_assistant, Assistant Id, Assistant Name, Assistant Description, Assistant Owner Id, Assistant Created DateTime, Assistant Updated DateTime, Assistant Legacy Flag, Assistant Application Id, Assistant Owner Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Knowledgebases')) then
+        NoConcatenate
+        [Knowledgebases]:
+        load * inline [
+        __KEY_knowledgebase, Knowledgebase Id, Knowledgebase Name, File Count, Page Count, Text Size, Knowledgebase Owner Id, Knowledgebase Creator Id, Knowledgebase Description, Knowledgebase Created Date, Knowledgebase Last Index Date, Knowledgebase Owner Name, Knowledgebase Creator Name, Knowledgebase Space Name
+        ];
+    end if
+
+    if IsNull(TableNumber('Feedback')) then
+        NoConcatenate
+        [Feedback]:
+        load * inline [
+        __KEY_feedback, Feedback Id, Feedback AI Message Id, Feedback Vote, Feedback Sentiment, Feedback Reason, Feedback Comment, Feedback Has Comment, Feedback Review Status, Feedback DateTime, Feedback Date, Feedback Year-Month, Feedback Week, Feedback Count
+        ];
+    end if
+
+    if IsNull(TableNumber('Citations')) then
+        NoConcatenate
+        [Citations]:
+        load * inline [
+        __KEY_citation, Citation Count, Citation Date
+        ];
+    end if
+
+    if IsNull(TableNumber('KB_Documents')) then
+        NoConcatenate
+        [KB_Documents]:
+        load * inline [
+        __KEY_kb_document, Document Name, Document Type, Document Size KB, Document Pages, Document Last Indexed, Document Last Modified, Document Citations, Document Last Cited, Days Since Last Cited, Days Since Indexed, Document Usage Status, Document In KB Count, Document Not Cited Count, Document Entry, Document Count
+        ];
+    end if
+
+    if IsNull(TableNumber('Calendar')) then
+        NoConcatenate
+        [Calendar]:
+        load * inline [
+        Date, Day of Month, Year-Month, Month, Year, Quarter, Quarter-Year, Month Serial
+        ];
+    end if
+
+End Sub
+
 Sub multiTenantLogic
 
 if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
+	call StoreEmptyOptionalTables;
 	FOR i = NoOfTables() - 1 TO 0 STEP -1
         LET vTableName = TableName($(i));
         TRACE Storing table: $(vTableName);
@@ -135,7 +251,12 @@ if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
                 trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
         end if
 
+        // the model was rebuilt from the tenant files: tables no tenant file provided (and the Calendar when there
+        // is no fact data) still exist, empty, so every sheet finds its fields
+        call CreateEmptyDataModel;
+
 elseif vu_multi_tenant_enabled = 1 then
+	call StoreEmptyOptionalTables;
 	FOR i = NoOfTables() - 1 TO 0 STEP -1
         LET vTableName = TableName($(i));
         TRACE Storing table: $(vTableName);
@@ -276,6 +397,7 @@ sub GetAIMessagesNextPage
 
     for vPgTry = 1 to 3
         set ErrorMode = 0;
+        let vPgErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -293,10 +415,16 @@ sub GetAIMessagesNextPage
                 URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
         );
 
+        let vPgErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vPgErrAfter) = $(vPgErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vPgTry) < 3 then
             trace Next-page read failed (attempt $(vPgTry) of 3), retrying: $(vParams);
@@ -682,6 +810,13 @@ end sub
         trace Exiting Script, this monitoring app requires Cross Region Inference to be enabled in your tenant.;
         trace .......................................;
         trace .......................................;
+        // no data is extracted: the app still gets its empty tables, so every sheet finds its fields
+        call CreateEmptyDataModel;
+        // loop counters of the extract retries: clear them so no value of this reload is saved with the app
+        let vFbTry  = ;
+        let vCitTry = ;
+        let vKBTry  = ;
+        let vPgTry  = ;
         	if vu_multi_tenant_enabled = 1 then
                 call multiTenantLogic;
                 exit script;
@@ -2064,6 +2199,7 @@ trace vFeedback params = $(vParams);
         // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vFbTry = 1 to 3
         set ErrorMode = 0;
+        let vFbErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -2100,10 +2236,16 @@ trace vFeedback params = $(vParams);
 
         // capture before anything else resets it; ';' would end the trace statement early
         let vFbError = replace(ScriptErrorDetails, ';', ',');
+        let vFbErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vFbErrAfter) = $(vFbErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vFbTry) < 3 then
             trace Extract step 7b: feedback query failed (attempt $(vFbTry) of 3), retrying. Error: $(vFbError);
@@ -2203,10 +2345,16 @@ let vTableRowCount = alt(NoOfRows('Feedback_tmp1'),0);
 
 trace === Extract step 7b, Agentic Feedback table - $(vTableRowCount) rows. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderFeedback from Feedback_tmp1;
-    store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
+// every page was read, so even an empty result replaces the stored QVD (last vote removed, ...):
+// an empty table with the real fields keeps the schema, otherwise the old rows would come back next reload
+if $(vTableRowCount) = 0 then
+    concatenate (Feedback_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, Feedback Id, Feedback Vote, Feedback Comment, Feedback Reason, Feedback Review Status, Feedback DateTime, __KEY_thread_message_concat, Feedback AI Message Id, %DateTime_Feedback
+    ];
 end if
+drop field placeholderFeedback from Feedback_tmp1;
+store Feedback_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_AgenticAnswersFeedback.qvd](qvd);
 
     else
         // a page could not be read, so the pull is partial: storing it would delete the stored votes inside the window
@@ -2253,6 +2401,7 @@ trace vCitations params = $(vParams);
         // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vCitTry = 1 to 3
         set ErrorMode = 0;
+        let vCitErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -2296,10 +2445,16 @@ trace vCitations params = $(vParams);
 
         // capture before anything else resets it; ';' would end the trace statement early
         let vCitError = replace(ScriptErrorDetails, ';', ',');
+        let vCitErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vCitErrAfter) = $(vCitErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vCitTry) < 3 then
             trace Extract step 7c: citations query failed (attempt $(vCitTry) of 3), retrying. Error: $(vCitError);
@@ -2416,10 +2571,15 @@ let vTableRowCount = alt(NoOfRows('Citations_tmp1'),0);
 
 trace === Extract step 7c, KB document citations - $(vTableRowCount) rows. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderCitation from Citations_tmp1;
-    store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
+// every page was read, so even an empty result replaces the stored QVD (see 7b)
+if $(vTableRowCount) = 0 then
+    concatenate (Citations_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, __KEY_thread_message_concat, cit_message_id, cit_created, %DateTime_Citations, cit_kb_id, cit_doc_id, cit_datasource_id, cit_doc_name
+    ];
 end if
+drop field placeholderCitation from Citations_tmp1;
+store Citations_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocumentCitations.qvd](qvd);
 
     else
         // a page could not be read: storing the partial pull would move the citation watermark past unread messages
@@ -2443,7 +2603,7 @@ end if
     The response is paged with a bare cursor in the root "next" field; the next page is read from
     .../documents?next=<cursor> until "next" is missing or empty.
     The endpoint sometimes fails under load, so each call is tried twice; a KB with any page that fails keeps its
-    previous rows and is counted, not fatal.
+    previous rows (in a full reload too) and is counted, not fatal.
     Multi-tenant: [Tenant Name] / [Tenant ID] on every row, kb_id is prefixed with the tenant id.
 */
 if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
@@ -2518,7 +2678,11 @@ for vKBi = 0 to $(vKBCount)-1
     Do
         let vKBDocsNext = '';
 
+        let vKBDocsOk = 0;
+
         for vKBTry = 1 to 2
+
+            let vKBDocsErrBefore = ScriptErrorCount;
 
             RestConnectorMasterTable:
             SQL SELECT
@@ -2537,14 +2701,22 @@ for vKBi = 0 to $(vKBCount)-1
                     URL "https://$(vTenantName)/api/v1/knowledgebases/$(vKBLoopId)/documents$(vKBDocsQuery)"
             );
 
-            if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            // a failed call (e.g. 404 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+            // only a success when it ended without a script error
+            let vKBDocsErrAfter = ScriptErrorCount;
+
+            if $(vKBDocsErrAfter) = $(vKBDocsErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
+                let vKBDocsOk = 1;
                 exit for;
+            end if
+            if not IsNull(TableNumber('RestConnectorMasterTable')) then
+                drop table RestConnectorMasterTable;
             end if
             sleep 2000;
 
         next vKBTry
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        if $(vKBDocsOk) = 1 then
 
             let vKBDocsPages = $(vKBDocsPages) + 1;
 
@@ -2626,29 +2798,68 @@ for vKBi = 0 to $(vKBCount)-1
 next vKBi
 
 set ErrorMode = 1;
+let vKBDocsErrBefore = ;
+let vKBDocsErrAfter = ;
+let vKBDocsOk = ;
 
-// Incremental: keep rows of knowledge bases that still exist and were not successfully re-read this reload
-if $(vKBDocumentsQVD_Exists) = 1 then
+// Keep the previous rows of knowledge bases that still exist and were not successfully re-read this reload:
+//  - incremental: the knowledge bases that did not change were not read at all
+//  - any mode: a knowledge base whose read failed (full reload too) keeps its previous rows instead of losing them
+// vKBDocumentsQVD_Exists is only set in incremental mode, so a full reload with failed reads checks the QVD here.
+// The QVD must have records and the fields of this version, otherwise nothing is merged.
+let vKBKeepPrevious = $(vKBDocumentsQVD_Exists);
+if $(vKBKeepPrevious) = 0 and $(vKBDocErrors) > 0 then
+    let vKBKeepPrevious =
+        if(filesize('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+            and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+                ,1
+                ,0);
+    if $(vKBKeepPrevious) = 1 then
+        call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd','%DateTime_KBDocs');
+        let vKBKeepPrevious = $(vQvdHasField);
+    end if
+    if $(vKBKeepPrevious) = 1 then
+        trace *** WARNING: Extract step 7d, KB document inventory: $(vKBDocErrors) knowledge base(s) could not be read, keeping their previous documents. ***;
+    end if
+end if
+
+if $(vKBKeepPrevious) = 1 then
     concatenate (KB_Docs_tmp1)
     LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd] (qvd)
     where Exists(kb_full_id, kb_id) and not Exists(kb_refreshed_id, kb_id);
 end if
 
 drop tables KB_Ids_tmp, KB_Refresh_tmp, KB_Refreshed_tmp;
+let vKBKeepPrevious = ;
 
 let vTableRowCount = 0;
 let vTableRowCount = alt(NoOfRows('KB_Docs_tmp1'),0);
 
 trace === Extract step 7d, KB document inventory - $(vTableRowCount) rows, $(vKBCount) of $(vKBTotal) knowledge bases read, $(vKBDocErrors) failed. ===;
 
-if $(vTableRowCount) > 0 then
-    drop field placeholderKBDoc from KB_Docs_tmp1;
-    store KB_Docs_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
+// the knowledge bases were read (or kept), so even an empty inventory replaces the stored QVD (see 7b)
+if $(vTableRowCount) = 0 then
+    concatenate (KB_Docs_tmp1)
+    load * inline [
+    Tenant Name, Tenant ID, kb_id, doc_name, doc_size, doc_last_indexed, doc_last_modified, doc_pages, %DateTime_KBDocs
+    ];
 end if
+drop field placeholderKBDoc from KB_Docs_tmp1;
+store KB_Docs_tmp1 into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
 drop table KB_Docs_tmp1;
 
 else
     trace === Extract step 7d, KB document inventory: no knowledge bases on this tenant, skipping ===;
+
+    // the last knowledge base was deleted: do not keep serving its documents from the previous QVD
+    if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd'),0) > 0 then
+        KB_Docs_empty_tmp:
+        load * inline [
+        Tenant Name, Tenant ID, kb_id, doc_name, doc_size, doc_last_indexed, doc_last_modified, doc_pages, %DateTime_KBDocs
+        ];
+        store KB_Docs_empty_tmp into [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd](qvd);
+        drop table KB_Docs_empty_tmp;
+    end if
 end if
 
 
@@ -2679,8 +2890,8 @@ trace vAnswersLegacyAnswersQuestionsQVD_DateFilter = $(vAnswersLegacyAnswersQues
 //     duplicates. Votes cast more than vFeedbackLookbackDays after the answer are not picked up.
 //   - on upgrade from a version without the legacy feedback / citations QVDs, only vFeedbackLookbackDays of
 //     legacy feedback and citations are backfilled; questions before that keep no feedback / citations.
-//     This keeps the reload cost bounded: a QVD is only stored when it has rows, so on a tenant with no legacy
-//     feedback (or no citations) its QVD never exists, and a wider "until both QVDs exist" window would be
+//     This keeps the reload cost bounded: a QVD without rows counts as missing for the incremental window, so
+//     on a tenant with no legacy feedback (or no citations) a wider "until both QVDs exist" window would be
 //     re-read on every reload.
 //   - on a first or full reload the questions QVD is empty, its timestamp is vu_initial_date, so the window
 //     covers the whole initial period.
@@ -2844,6 +3055,7 @@ if $(vDataExists_LegacyAssistant) > 0 then
             // feedback / sources lacks those nodes, which can make this query fail: errors are tolerated
             // for this call only, and the interactions are then read without them.
             set ErrorMode = 0;
+            let vLegacyErrBefore = ScriptErrorCount;
 
             RestConnectorMasterTable:
             SQL SELECT
@@ -2889,10 +3101,17 @@ if $(vDataExists_LegacyAssistant) > 0 then
 
             // capture before anything else resets it; ';' would end the trace statement early
             let vLegacyError = replace(ScriptErrorDetails, ';', ',');
+            let vLegacyErrAfter = ScriptErrorCount;
             set ErrorMode = 1;
 
             // 1 when this page is read by the fallback below, which brings no feedback / citations
             let vLegacyFallbackPage = 0;
+
+            // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+            // only a success when it ended without a script error; a failed call's table is dropped
+            if $(vLegacyErrAfter) <> $(vLegacyErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
+                drop table RestConnectorMasterTable;
+            end if
 
             if IsNull(TableNumber('RestConnectorMasterTable')) then
 
@@ -3097,10 +3316,16 @@ if $(vDataExists_LegacyAssistant) > 0 then
         let vTableRowCount = alt(NoOfRows('legacy_feedback_tmp'),0);
         trace === Extract step 8/14, Legacy Answers feedback table - $(vTableRowCount) rows. ===;
 
-        if $(vTableRowCount) > 0 then
-            drop field __PH_legacy_feedback from legacy_feedback_tmp;
-            store legacy_feedback_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd](qvd);
+        // all pages were read (a page that cannot be read even by the fallback, without feedback / sources, stops the
+        // script), so even an empty result replaces the stored QVD (see 7b)
+        if $(vTableRowCount) = 0 then
+            concatenate (legacy_feedback_tmp)
+            load * inline [
+            Tenant Name, Tenant ID, Feedback Id, Feedback Vote, Feedback Comment, Feedback Reason, Feedback Review Status, Feedback DateTime, __KEY_thread_message_concat, Feedback AI Message Id, %DateTime_Feedback
+            ];
         end if
+        drop field __PH_legacy_feedback from legacy_feedback_tmp;
+        store legacy_feedback_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyAnswersFeedback.qvd](qvd);
         drop table legacy_feedback_tmp;
 
         // --- Legacy Answers KB document citations QVD ---
@@ -3113,10 +3338,14 @@ if $(vDataExists_LegacyAssistant) > 0 then
         let vTableRowCount = alt(NoOfRows('legacy_citations_tmp'),0);
         trace === Extract step 8/14, Legacy Answers KB document citations table - $(vTableRowCount) rows. ===;
 
-        if $(vTableRowCount) > 0 then
-            drop field __PH_legacy_citations from legacy_citations_tmp;
-            store legacy_citations_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd](qvd);
+        if $(vTableRowCount) = 0 then
+            concatenate (legacy_citations_tmp)
+            load * inline [
+            Tenant Name, Tenant ID, __KEY_thread_message_concat, cit_message_id, cit_created, %DateTime_Citations, cit_kb_id, cit_doc_id, cit_datasource_id, cit_doc_name
+            ];
         end if
+        drop field __PH_legacy_citations from legacy_citations_tmp;
+        store legacy_citations_tmp into [$(vQVDFullPath)ai_monitoring_Extract_LegacyKBDocumentCitations.qvd](qvd);
         drop table legacy_citations_tmp;
 
         drop table legacy_reread_tmp;
@@ -4838,8 +5067,15 @@ if alt(NoOfRows('Fact_tmp1'),0) > 0 then
 	trace === Fact table step 6/6, Total: $(vTableRowCount) rows. ===;
 
 Else
-	trace === No fact table records produced, exiting script. ===;
+	trace === No fact table records produced, creating empty data model and exiting script. ===;
     drop tables AllFeedback_tmp, AllCitations_tmp;
+    drop table Fact_tmp1;
+    call CreateEmptyDataModel;
+    // loop counters of the extract retries: clear them so no value of this reload is saved with the app
+    let vFbTry  = ;
+    let vCitTry = ;
+    let vKBTry  = ;
+    let vPgTry  = ;
 	if vu_multi_tenant_enabled = 1 then
         call multiTenantLogic;
         exit script;
@@ -5260,9 +5496,11 @@ if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd')
 
 else
 
+    // no knowledge base data: the table still carries every field (same list as CreateEmptyDataModel) so the
+    // "Deleted KB" rows below do not leave a table with only the key, and the model stays complete
     Knowledgebases:
     load * inline [
-    __KEY_knowledgebase, tmp_kb_exists
+    __KEY_knowledgebase, tmp_kb_exists, Knowledgebase Id, Knowledgebase Name, File Count, Page Count, Text Size, Knowledgebase Owner Id, Knowledgebase Creator Id, Knowledgebase Description, Knowledgebase Created Date, Knowledgebase Last Index Date, Knowledgebase Owner Name, Knowledgebase Creator Name, Knowledgebase Space Name
     ];
 
 end if
@@ -5343,10 +5581,18 @@ drop table AllFeedback_tmp;
     so Sum([Citation Count]) by [Document Name] = number of questions whose answer cited that document.
     Qlik Answers + Qlik Answers (Legacy), see Fact step 0.
 */
+// The Citations table always exists, empty when nothing was cited, so [Citation Count] / [Citation Date]
+// exist as fields and the citation KPIs show 0 instead of falling back to a wrong value.
+Citations:
+NoConcatenate
+load * inline [
+__KEY_citation, Citation Count, Citation Date
+];
+
 if $(vAllCitationRows) > 0 then
 
-    Citations:
-    NoConcatenate LOAD
+    concatenate (Citations)
+    LOAD
         acit_key													as __KEY_citation,
         1															as [Citation Count],
         date(floor(min(acit_datetime)),'$(DateFormat)')			as [Citation Date]
@@ -5359,11 +5605,10 @@ if $(vAllCitationRows) > 0 then
     if $(vTableRowCount) > 0 then
         trace === Dimensions Step 7/9 - Citations table $(vTableRowCount) rows. ===;
     else
-        drop table Citations;
-        trace === Dimensions Step 7/9 - Citations table: no citations on questions in the Fact table, skipping ===;
+        trace === Dimensions Step 7/9 - Citations table: no citations on questions in the Fact table, empty table kept ===;
     end if
 else
-	trace === Dimensions Step 7/9 - Citations table: no data skipping ===;
+	trace === Dimensions Step 7/9 - Citations table: no data, empty table kept ===;
 end if
 
 
@@ -5555,6 +5800,9 @@ resident Calendar_tmp;
 let vTableRowCount = alt(NoOfRows('Calendar'),0);
 trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
 
+// tables without data (no feedback, knowledge bases, ...) still exist, empty, so that their fields are available
+call CreateEmptyDataModel;
+
 
 
 
@@ -5583,6 +5831,20 @@ trace === Dimensions Step 9/9 - Calendar $(vTableRowCount) rows. ===;
 
 ///$tab Multi-Tenant Logic
 
+
+// loop counters of the extract retries: clear them so no value of this reload is saved with the app
+let vFbTry  = ;
+let vCitTry = ;
+let vKBTry  = ;
+let vPgTry  = ;
+let vFbErrBefore = ;
+let vFbErrAfter = ;
+let vCitErrBefore = ;
+let vCitErrAfter = ;
+let vPgErrBefore = ;
+let vPgErrAfter = ;
+let vLegacyErrBefore = ;
+let vLegacyErrAfter = ;
 
 call multiTenantLogic;
 ///$tab EXIT
