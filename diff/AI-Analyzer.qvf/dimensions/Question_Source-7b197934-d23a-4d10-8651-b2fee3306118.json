@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "7b197934-d23a-4d10-8651-b2fee3306118",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Question Source"
+    ],
+    "qFieldLabels": [
+      "Question Source"
+    ],
+    "qAlias": "Question Source",
+    "qOrigin": "PROGRAM",
+    "title": "Question Source",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.22053996179685798",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Question Source",
+    "description": "",
+    "tags": []
+  }
+}

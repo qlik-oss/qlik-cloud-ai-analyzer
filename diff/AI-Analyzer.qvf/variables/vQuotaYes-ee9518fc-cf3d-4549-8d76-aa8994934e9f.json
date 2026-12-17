@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "ee9518fc-cf3d-4549-8d76-aa8994934e9f",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vQuotaYes",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "[Quota Flag]={1}",
+  "tags": []
+}

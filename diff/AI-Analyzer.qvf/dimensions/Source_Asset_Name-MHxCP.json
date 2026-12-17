@@ -1,0 +1,27 @@
+{
+  "qInfo": {
+    "qId": "MHxCP",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "H",
+    "qFieldDefs": [
+      "Question Source",
+      "=if([Question Source]='Qlik Answers - Application'\r\n\t,[Application Name]\n    ,if([Question Source]='MCP'\n    \t,'MCP'\n        ,if([Question Source]='Qlik Answers - Assistant' or [Question Source]='Qlik Answers (Legacy)'\n        \t,[Assistant Name]\n            )))\t"
+    ],
+    "qFieldLabels": [],
+    "qAlias": "Source>Asset Name",
+    "qOrigin": "PROGRAM",
+    "title": "Source>Asset Name",
+    "coloring": {
+      "changeHash": "0.28487239614328486",
+      "hasValueColors": false,
+      "colorMapRef": "MHxCP"
+    }
+  },
+  "qMetaDef": {
+    "title": "Source>Asset Name",
+    "description": "",
+    "tags": []
+  }
+}

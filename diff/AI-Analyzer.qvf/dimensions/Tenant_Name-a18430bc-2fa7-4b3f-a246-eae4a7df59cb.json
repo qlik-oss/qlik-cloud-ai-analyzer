@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "a18430bc-2fa7-4b3f-a246-eae4a7df59cb",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Tenant Name"
+    ],
+    "qFieldLabels": [
+      "Tenant Name"
+    ],
+    "qAlias": "Tenant Name",
+    "qOrigin": "PROGRAM",
+    "title": "Tenant Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.5582112758723716",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Tenant Name",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "91d1a9c2-41e5-4989-b9b8-189f78135c69",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Knowledgebase Id"
+    ],
+    "qFieldLabels": [
+      "Knowledgebase Id"
+    ],
+    "qAlias": "Knowledgebase Id",
+    "qOrigin": "PROGRAM",
+    "title": "Knowledgebase Id",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.3244306706321186",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Knowledgebase Id",
+    "description": "",
+    "tags": []
+  }
+}

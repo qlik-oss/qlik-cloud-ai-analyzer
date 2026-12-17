@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "7b5bf6de-3b4a-4eff-96ea-92ac28341ae5",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vTenantId_FromStorage",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "wyEvZ_Xb9vajBFvU1Npc5gggxru6R_Ye"
+}

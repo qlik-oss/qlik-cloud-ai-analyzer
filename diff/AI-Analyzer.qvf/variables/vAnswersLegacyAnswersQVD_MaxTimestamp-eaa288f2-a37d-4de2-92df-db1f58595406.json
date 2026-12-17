@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "eaa288f2-a37d-4de2-92df-db1f58595406",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vAnswersLegacyAnswersQVD_MaxTimestamp",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "2026-03-01T00:00:00Z"
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "930cffe6-e239-49c5-a76c-cd08dc87b197",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Assistant Owner Name"
+    ],
+    "qFieldLabels": [
+      "Assistant Owner Name"
+    ],
+    "qAlias": "Assistant Owner Name",
+    "qOrigin": "PROGRAM",
+    "title": "Assistant Owner Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.992233912762638",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Assistant Owner Name",
+    "description": "",
+    "tags": []
+  }
+}

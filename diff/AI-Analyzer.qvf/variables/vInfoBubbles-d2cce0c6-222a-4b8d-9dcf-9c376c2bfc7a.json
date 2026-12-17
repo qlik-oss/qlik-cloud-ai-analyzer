@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "d2cce0c6-222a-4b8d-9dcf-9c376c2bfc7a",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vInfoBubbles",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "0",
+  "tags": []
+}

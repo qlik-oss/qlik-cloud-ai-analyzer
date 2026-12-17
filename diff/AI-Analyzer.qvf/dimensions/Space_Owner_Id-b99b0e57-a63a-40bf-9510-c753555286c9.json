@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "b99b0e57-a63a-40bf-9510-c753555286c9",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Space Owner Id"
+    ],
+    "qFieldLabels": [
+      "Space Owner Id"
+    ],
+    "qAlias": "Space Owner Id",
+    "qOrigin": "PROGRAM",
+    "title": "Space Owner Id",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.2669088610718219",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Space Owner Id",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "70aa4d04-9fd9-4121-8054-ef1205278131",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Space Owner Name"
+    ],
+    "qFieldLabels": [
+      "Space Owner Name"
+    ],
+    "qAlias": "Space Owner Name",
+    "qOrigin": "PROGRAM",
+    "title": "Space Owner Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.37090904488094445",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Space Owner Name",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "qInfo": {
+    "qId": "e47121a5-deb8-4775-adff-1a7d61142bb8",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vCitTry",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  }
+}
