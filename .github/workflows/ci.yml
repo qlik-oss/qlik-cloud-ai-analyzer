@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g., v1.1.0). If provided, creates a draft release. If omitted, runs PR comment and unbuild jobs.'
+        description: 'Release tag (e.g., v1.0.0). If provided, creates a draft release. If omitted, runs PR comment and unbuild jobs.'
         required: false
         type: string
 
