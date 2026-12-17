@@ -251,6 +251,10 @@ if vu_multi_tenant_enabled = 1 and vu_is_parent_app = 1 then
                 trace === Multi Tenant Parent - Calendar $(vTableRowCount) rows. ===;
         end if
 
+        // the model was rebuilt from the tenant files: tables no tenant file provided (and the Calendar when there
+        // is no fact data) still exist, empty, so every sheet finds its fields
+        call CreateEmptyDataModel;
+
 elseif vu_multi_tenant_enabled = 1 then
 	call StoreEmptyOptionalTables;
 	FOR i = NoOfTables() - 1 TO 0 STEP -1
@@ -2571,7 +2575,7 @@ end if
     The response is paged with a bare cursor in the root "next" field; the next page is read from
     .../documents?next=<cursor> until "next" is missing or empty.
     The endpoint sometimes fails under load, so each call is tried twice; a KB with any page that fails keeps its
-    previous rows and is counted, not fatal.
+    previous rows (in a full reload too) and is counted, not fatal.
     Multi-tenant: [Tenant Name] / [Tenant ID] on every row, kb_id is prefixed with the tenant id.
 */
 if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd'),0) > 0 then
@@ -2646,7 +2650,11 @@ for vKBi = 0 to $(vKBCount)-1
     Do
         let vKBDocsNext = '';
 
+        let vKBDocsOk = 0;
+
         for vKBTry = 1 to 2
+
+            let vKBDocsErrBefore = ScriptErrorCount;
 
             RestConnectorMasterTable:
             SQL SELECT
@@ -2665,14 +2673,22 @@ for vKBi = 0 to $(vKBCount)-1
                     URL "https://$(vTenantName)/api/v1/knowledgebases/$(vKBLoopId)/documents$(vKBDocsQuery)"
             );
 
-            if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            // a failed call (e.g. 404 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+            // only a success when it ended without a script error
+            let vKBDocsErrAfter = ScriptErrorCount;
+
+            if $(vKBDocsErrAfter) = $(vKBDocsErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
+                let vKBDocsOk = 1;
                 exit for;
+            end if
+            if not IsNull(TableNumber('RestConnectorMasterTable')) then
+                drop table RestConnectorMasterTable;
             end if
             sleep 2000;
 
         next vKBTry
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        if $(vKBDocsOk) = 1 then
 
             let vKBDocsPages = $(vKBDocsPages) + 1;
 
@@ -2754,15 +2770,39 @@ for vKBi = 0 to $(vKBCount)-1
 next vKBi
 
 set ErrorMode = 1;
+let vKBDocsErrBefore = ;
+let vKBDocsErrAfter = ;
+let vKBDocsOk = ;
 
-// Incremental: keep rows of knowledge bases that still exist and were not successfully re-read this reload
-if $(vKBDocumentsQVD_Exists) = 1 then
+// Keep the previous rows of knowledge bases that still exist and were not successfully re-read this reload:
+//  - incremental: the knowledge bases that did not change were not read at all
+//  - any mode: a knowledge base whose read failed (full reload too) keeps its previous rows instead of losing them
+// vKBDocumentsQVD_Exists is only set in incremental mode, so a full reload with failed reads checks the QVD here.
+// The QVD must have records and the fields of this version, otherwise nothing is merged.
+let vKBKeepPrevious = $(vKBDocumentsQVD_Exists);
+if $(vKBKeepPrevious) = 0 and $(vKBDocErrors) > 0 then
+    let vKBKeepPrevious =
+        if(filesize('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+            and QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd') > 0
+                ,1
+                ,0);
+    if $(vKBKeepPrevious) = 1 then
+        call CheckQvdField('$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd','%DateTime_KBDocs');
+        let vKBKeepPrevious = $(vQvdHasField);
+    end if
+    if $(vKBKeepPrevious) = 1 then
+        trace *** WARNING: Extract step 7d, KB document inventory: $(vKBDocErrors) knowledge base(s) could not be read, keeping their previous documents. ***;
+    end if
+end if
+
+if $(vKBKeepPrevious) = 1 then
     concatenate (KB_Docs_tmp1)
     LOAD * FROM [$(vQVDFullPath)ai_monitoring_Extract_KBDocuments.qvd] (qvd)
     where Exists(kb_full_id, kb_id) and not Exists(kb_refreshed_id, kb_id);
 end if
 
 drop tables KB_Ids_tmp, KB_Refresh_tmp, KB_Refreshed_tmp;
+let vKBKeepPrevious = ;
 
 let vTableRowCount = 0;
 let vTableRowCount = alt(NoOfRows('KB_Docs_tmp1'),0);
@@ -5414,9 +5454,11 @@ if alt(QvdNoOfRecords('$(vQVDFullPath)ai_monitoring_Extract_Knowledgebases.qvd')
 
 else
 
+    // no knowledge base data: the table still carries every field (same list as CreateEmptyDataModel) so the
+    // "Deleted KB" rows below do not leave a table with only the key, and the model stays complete
     Knowledgebases:
     load * inline [
-    __KEY_knowledgebase, tmp_kb_exists
+    __KEY_knowledgebase, tmp_kb_exists, Knowledgebase Id, Knowledgebase Name, File Count, Page Count, Text Size, Knowledgebase Owner Id, Knowledgebase Creator Id, Knowledgebase Description, Knowledgebase Created Date, Knowledgebase Last Index Date, Knowledgebase Owner Name, Knowledgebase Creator Name, Knowledgebase Space Name
     ];
 
 end if
