@@ -1,0 +1,13 @@
+{
+  "qInfo": {
+    "qId": "cf791459-b240-45c9-a959-55d52188e73c",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vFbTry",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "b596ae8c-d359-4ba5-a95d-0c9e7edbfd5e",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vIncrementalQVDsAvailable",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "0"
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "3147d71d-a526-4fa3-8953-679b4456614c",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Year"
+    ],
+    "qFieldLabels": [
+      "Year"
+    ],
+    "qAlias": "Year",
+    "qOrigin": "PROGRAM",
+    "title": "Year",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.9748993794406596",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Year",
+    "description": "",
+    "tags": []
+  }
+}

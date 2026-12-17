@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "bee0b622-e8ac-4fa5-8946-d664c0ad1719",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vMulti_Tenant_Mode",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "1"
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "f1ee149e-26f8-4f26-b37d-1cec936d0914",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Application Owner Name"
+    ],
+    "qFieldLabels": [
+      "Application Owner Name"
+    ],
+    "qAlias": "Application Owner Name",
+    "qOrigin": "PROGRAM",
+    "title": "Application Owner Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.24310277428871674",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Application Owner Name",
+    "description": "",
+    "tags": []
+  }
+}

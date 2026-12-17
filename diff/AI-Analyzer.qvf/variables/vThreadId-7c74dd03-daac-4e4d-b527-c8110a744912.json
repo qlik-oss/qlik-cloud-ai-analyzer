@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "7c74dd03-daac-4e4d-b527-c8110a744912",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vThreadId",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "6b73905f-1ed8-4e55-a793-5a18b1dfa7a2"
+}

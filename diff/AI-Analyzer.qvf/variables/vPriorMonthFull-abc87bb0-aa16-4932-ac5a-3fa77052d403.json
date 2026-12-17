@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "abc87bb0-aa16-4932-ac5a-3fa77052d403",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vPriorMonthFull",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "[Day of Month]=\r\n,[Month Serial]={\"$(=max([Month Serial])-1)\"}\n,Year=\n,Month=\t\n,[Year-Month]\n,[Quarter]=\n,[Quarter-Year]=",
+  "tags": []
+}

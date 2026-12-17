@@ -1,0 +1,36 @@
+{
+  "qInfo": {
+    "qId": "d4009d8a-804b-48d8-abe4-e30002f2710c",
+    "qType": "measure"
+  },
+  "qMeasure": {
+    "qLabel": "Question Sources (Prior Month MTD)",
+    "qDef": "count(distinct {$<$(vQuotaNo),$(vPriorMonthMTD)>} [Question Source])",
+    "qGrouping": "N",
+    "qExpressions": [],
+    "qActiveExpression": 0,
+    "qLabelExpression": "='Question Sources, '&date(max({$<$(vPriorMonthMTD)>}Date),'MMM-YYYY')&' (MTD)'",
+    "qNumFormat": {
+      "qType": "F",
+      "qnDec": 2,
+      "qUseThou": 0,
+      "qFmt": "#,##0",
+      "qDec": ".",
+      "qThou": ","
+    },
+    "qOrigin": "PROGRAM",
+    "isCustomFormatted": false,
+    "numFormatFromTemplate": true,
+    "coloring": {
+      "baseColor": {
+        "color": "#10cfc9",
+        "index": 5
+      }
+    }
+  },
+  "qMetaDef": {
+    "title": "Question Sources (Prior Month MTD)",
+    "description": "",
+    "tags": []
+  }
+}

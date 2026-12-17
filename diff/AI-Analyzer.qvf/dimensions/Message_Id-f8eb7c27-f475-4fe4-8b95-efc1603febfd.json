@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "f8eb7c27-f475-4fe4-8b95-efc1603febfd",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Message Id"
+    ],
+    "qFieldLabels": [
+      "Message Id"
+    ],
+    "qAlias": "Message Id",
+    "qOrigin": "PROGRAM",
+    "title": "Message Id",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.029035366821471564",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Message Id",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "db267a6e-27b9-4984-bad0-02326ce03605",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Quarter"
+    ],
+    "qFieldLabels": [
+      "Quarter"
+    ],
+    "qAlias": "Quarter",
+    "qOrigin": "PROGRAM",
+    "title": "Quarter",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.8359169916950419",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Quarter",
+    "description": "",
+    "tags": []
+  }
+}

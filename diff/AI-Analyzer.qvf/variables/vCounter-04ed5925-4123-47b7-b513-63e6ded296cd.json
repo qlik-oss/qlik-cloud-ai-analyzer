@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "04ed5925-4123-47b7-b513-63e6ded296cd",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vCounter",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "0"
+}

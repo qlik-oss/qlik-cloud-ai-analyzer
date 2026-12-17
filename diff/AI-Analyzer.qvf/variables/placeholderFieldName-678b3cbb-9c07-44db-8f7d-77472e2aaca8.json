@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "678b3cbb-9c07-44db-8f7d-77472e2aaca8",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "placeholderFieldName",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "placeholder_25"
+}

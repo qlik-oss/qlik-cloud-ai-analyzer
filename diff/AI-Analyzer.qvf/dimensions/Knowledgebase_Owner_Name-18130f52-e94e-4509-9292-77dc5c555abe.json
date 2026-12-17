@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "18130f52-e94e-4509-9292-77dc5c555abe",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Knowledgebase Owner Name"
+    ],
+    "qFieldLabels": [
+      "Knowledgebase Owner Name"
+    ],
+    "qAlias": "Knowledgebase Owner Name",
+    "qOrigin": "PROGRAM",
+    "title": "Knowledgebase Owner Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.9140281907013504",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Knowledgebase Owner Name",
+    "description": "",
+    "tags": []
+  }
+}

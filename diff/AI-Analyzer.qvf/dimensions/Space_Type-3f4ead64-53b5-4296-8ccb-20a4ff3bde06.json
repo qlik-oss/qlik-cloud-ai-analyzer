@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "3f4ead64-53b5-4296-8ccb-20a4ff3bde06",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Space Type"
+    ],
+    "qFieldLabels": [
+      "Space Type"
+    ],
+    "qAlias": "Space Type",
+    "qOrigin": "PROGRAM",
+    "title": "Space Type",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.9600844469895033",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Space Type",
+    "description": "",
+    "tags": []
+  }
+}

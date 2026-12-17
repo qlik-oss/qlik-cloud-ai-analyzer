@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "01cc4f52-a59d-4593-85d9-d10836c093ac",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Assistant Name"
+    ],
+    "qFieldLabels": [
+      "Assistant Name"
+    ],
+    "qAlias": "Assistant Name",
+    "qOrigin": "PROGRAM",
+    "title": "Assistant Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.7821495778691138",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Assistant Name",
+    "description": "",
+    "tags": []
+  }
+}

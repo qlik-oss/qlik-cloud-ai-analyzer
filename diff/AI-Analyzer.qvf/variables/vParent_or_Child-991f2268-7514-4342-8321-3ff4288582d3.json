@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "991f2268-7514-4342-8321-3ff4288582d3",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vParent_or_Child",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "P"
+}

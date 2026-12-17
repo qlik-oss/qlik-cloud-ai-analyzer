@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "55447a0d-ce8b-48c7-8c50-5609aad893b1",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vNeutral1",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "#5DCAA5"
+}

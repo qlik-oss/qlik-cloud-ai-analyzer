@@ -1,0 +1,35 @@
+{
+  "qInfo": {
+    "qId": "ffdd225f-2e61-4bc9-a28d-e3c2c8b03053",
+    "qType": "measure"
+  },
+  "qMeasure": {
+    "qLabel": "Question Count %Var (vs. Full Month)",
+    "qDef": "(sum({$<$(vCurrentMonth),$(vQuotaNo)>}[Question Count])\r\n/\nsum({$<$(vPriorMonthFull),$(vQuotaNo)>}[Question Count]))\n-1",
+    "qGrouping": "N",
+    "qExpressions": [],
+    "qActiveExpression": 0,
+    "qLabelExpression": "='Question Count MoM %Var (vs. Full Month)'",
+    "qNumFormat": {
+      "qType": "F",
+      "qnDec": 2,
+      "qUseThou": 0,
+      "qFmt": "0.0%",
+      "qDec": ".",
+      "qThou": ","
+    },
+    "qOrigin": "PROGRAM",
+    "isCustomFormatted": false,
+    "coloring": {
+      "baseColor": {
+        "color": "#19426c",
+        "index": -1
+      }
+    }
+  },
+  "qMetaDef": {
+    "title": "Question Count %Var (vs. Full Month)",
+    "description": "",
+    "tags": []
+  }
+}

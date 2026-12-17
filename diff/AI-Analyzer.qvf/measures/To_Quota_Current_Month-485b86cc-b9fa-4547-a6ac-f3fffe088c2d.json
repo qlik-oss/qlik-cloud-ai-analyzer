@@ -1,0 +1,36 @@
+{
+  "qInfo": {
+    "qId": "485b86cc-b9fa-4547-a6ac-f3fffe088c2d",
+    "qType": "measure"
+  },
+  "qMeasure": {
+    "qLabel": "% To Quota (Current Month)",
+    "qDef": "sum({$<$(vCurrentMonth),$(vQuotaNo)>}[Question Count])\r\n/\n(\nsum( {$<$(vQuotaYes), $(vCurrentMonth)>}\n\taggr( \n\t\tonly( {$<$(vQuotaYes), $(vCurrentMonth)>} [Monthly Questions Limit] )\n    ,[Month Serial]\n    ,[License Number]\n    )\n)    \n)",
+    "qGrouping": "N",
+    "qExpressions": [],
+    "qActiveExpression": 0,
+    "qLabelExpression": "='% To Quota, '&date(max({$<$(vCurrentMonth)>}Date),'MMM-YYYY')",
+    "qNumFormat": {
+      "qType": "F",
+      "qnDec": 2,
+      "qUseThou": 0,
+      "qFmt": "0.0%",
+      "qDec": ".",
+      "qThou": ","
+    },
+    "qOrigin": "PROGRAM",
+    "isCustomFormatted": false,
+    "numFormatFromTemplate": true,
+    "coloring": {
+      "baseColor": {
+        "color": "#19426c",
+        "index": -1
+      }
+    }
+  },
+  "qMetaDef": {
+    "title": "% To Quota (Current Month)",
+    "description": "",
+    "tags": []
+  }
+}

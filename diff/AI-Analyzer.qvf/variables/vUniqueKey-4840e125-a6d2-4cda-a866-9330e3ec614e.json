@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "4840e125-a6d2-4cda-a866-9330e3ec614e",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vUniqueKey",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "GB3No55mRF9tL0KpYMwXtMIdOv0mCHfe"
+}

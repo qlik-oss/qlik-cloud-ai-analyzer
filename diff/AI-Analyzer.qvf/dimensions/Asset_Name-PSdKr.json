@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "PSdKr",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "=if([Question Source]='Qlik Answers - Application'\r\n\t,[Application Name]\n    ,if([Question Source]='MCP'\n    \t,'MCP'\n        ,if([Question Source]='Qlik Answers - Assistant' or [Question Source]='Qlik Answers (Legacy)'\n        \t,[Assistant Name]\n            )))"
+    ],
+    "qFieldLabels": [
+      "Asset Name"
+    ],
+    "qAlias": "Asset Name",
+    "qOrigin": "PROGRAM",
+    "title": "Asset Name",
+    "coloring": {
+      "changeHash": "0.6992803478616042",
+      "hasValueColors": false,
+      "colorMapRef": "PSdKr"
+    }
+  },
+  "qMetaDef": {
+    "title": "Asset Name",
+    "description": "",
+    "tags": []
+  }
+}

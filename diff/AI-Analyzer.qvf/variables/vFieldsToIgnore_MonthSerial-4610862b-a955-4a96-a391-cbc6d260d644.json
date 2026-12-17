@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "4610862b-a955-4a96-a391-cbc6d260d644",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vFieldsToIgnore_MonthSerial",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "[Year-Month]=, Year=, Month=, Quarter=, [Quarter-Year]=, [Day of Month]=",
+  "tags": []
+}

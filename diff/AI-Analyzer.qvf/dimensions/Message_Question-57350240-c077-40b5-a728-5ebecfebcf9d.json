@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "57350240-c077-40b5-a728-5ebecfebcf9d",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Message Question"
+    ],
+    "qFieldLabels": [
+      "Message Question"
+    ],
+    "qAlias": "Message Question",
+    "qOrigin": "PROGRAM",
+    "title": "Message Question",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.9571576216698054",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Message Question",
+    "description": "",
+    "tags": []
+  }
+}

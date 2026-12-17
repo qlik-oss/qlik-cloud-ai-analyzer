@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "578b0d08-5710-49aa-b13e-168c48dd45bf",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Application Name"
+    ],
+    "qFieldLabels": [
+      "Application Name"
+    ],
+    "qAlias": "Application Name",
+    "qOrigin": "PROGRAM",
+    "title": "Application Name",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.5472487097454738",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Application Name",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "qInfo": {
+    "qId": "10986217-f4d4-4d03-89d1-7ad51a99d607",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "app_count",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "613"
+}
