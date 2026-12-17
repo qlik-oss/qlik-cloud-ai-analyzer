@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "5e32da78-a74b-49ab-b764-c0163c8c54c9",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Date"
+    ],
+    "qFieldLabels": [
+      "Date"
+    ],
+    "qAlias": "Date",
+    "qOrigin": "PROGRAM",
+    "title": "Date",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.850323872771827",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Date",
+    "description": "",
+    "tags": []
+  }
+}

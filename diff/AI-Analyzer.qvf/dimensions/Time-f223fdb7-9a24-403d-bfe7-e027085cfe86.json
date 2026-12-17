@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "f223fdb7-9a24-403d-bfe7-e027085cfe86",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Time"
+    ],
+    "qFieldLabels": [
+      "Time"
+    ],
+    "qAlias": "Time",
+    "qOrigin": "PROGRAM",
+    "title": "Time",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.23691241043270295",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Time",
+    "description": "",
+    "tags": []
+  }
+}

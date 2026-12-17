@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "f8cc0a1b-326b-4858-83dd-35bb63fc83d8",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Month"
+    ],
+    "qFieldLabels": [
+      "Month"
+    ],
+    "qAlias": "Month",
+    "qOrigin": "PROGRAM",
+    "title": "Month",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.6451832611812818",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Month",
+    "description": "",
+    "tags": []
+  }
+}

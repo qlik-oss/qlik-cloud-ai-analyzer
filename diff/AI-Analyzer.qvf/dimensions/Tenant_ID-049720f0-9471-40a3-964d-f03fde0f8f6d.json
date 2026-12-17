@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "049720f0-9471-40a3-964d-f03fde0f8f6d",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Tenant ID"
+    ],
+    "qFieldLabels": [
+      "Tenant ID"
+    ],
+    "qAlias": "Tenant ID",
+    "qOrigin": "PROGRAM",
+    "title": "Tenant ID",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.09066775721531373",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Tenant ID",
+    "description": "",
+    "tags": []
+  }
+}

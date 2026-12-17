@@ -1,0 +1,36 @@
+{
+  "qInfo": {
+    "qId": "8c2750e6-7024-4255-862e-b3fb1a719099",
+    "qType": "measure"
+  },
+  "qMeasure": {
+    "qLabel": "Question Count (Prior Month MTD)",
+    "qDef": "sum({$<$(vQuotaNo),$(vPriorMonthMTD)>}[Question Count])",
+    "qGrouping": "N",
+    "qExpressions": [],
+    "qActiveExpression": 0,
+    "qLabelExpression": "='Questions, '&date(max({$<$(vPriorMonthMTD)>}Date),'MMM-YYYY')&' (MTD)'",
+    "qNumFormat": {
+      "qType": "F",
+      "qnDec": 2,
+      "qUseThou": 0,
+      "qFmt": "#,##0",
+      "qDec": ".",
+      "qThou": ","
+    },
+    "qOrigin": "PROGRAM",
+    "isCustomFormatted": false,
+    "numFormatFromTemplate": true,
+    "coloring": {
+      "baseColor": {
+        "color": "#10cfc9",
+        "index": 5
+      }
+    }
+  },
+  "qMetaDef": {
+    "title": "Question Count (Prior Month MTD)",
+    "description": "",
+    "tags": []
+  }
+}

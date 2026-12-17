@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "b53f8918-7d1e-4eb6-a890-4b5ce1aa52db",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vCurrentMonth",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "[Day of Month]=\r\n,[Month Serial]={\"$(=max([Month Serial]))\"}\n,Year=\n,Month=\t\n,[Year-Month]\n,[Quarter]=\n,[Quarter-Year]=",
+  "tags": []
+}

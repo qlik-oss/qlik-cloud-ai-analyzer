@@ -1,0 +1,27 @@
+{
+  "qInfo": {
+    "qId": "SEwVXM",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Application Id"
+    ],
+    "qFieldLabels": [
+      "Application Id"
+    ],
+    "qAlias": "Application Id",
+    "qOrigin": "PROGRAM",
+    "title": "Application Id",
+    "coloring": {
+      "changeHash": "0.42791623394091227",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Application Id",
+    "description": "",
+    "tags": []
+  }
+}

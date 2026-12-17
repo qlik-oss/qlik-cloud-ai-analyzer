@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "094e0707-eaed-462b-ba73-d05bcd1226ee",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Year-Month"
+    ],
+    "qFieldLabels": [
+      "Year-Month"
+    ],
+    "qAlias": "Year-Month",
+    "qOrigin": "PROGRAM",
+    "title": "Year-Month",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.2084981263384752",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Year-Month",
+    "description": "",
+    "tags": []
+  }
+}

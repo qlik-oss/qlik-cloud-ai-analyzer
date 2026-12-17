@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "17c91ee1-b756-41bb-9ee9-2ec8f06ad908",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Quarter-Year"
+    ],
+    "qFieldLabels": [
+      "Quarter-Year"
+    ],
+    "qAlias": "Quarter-Year",
+    "qOrigin": "PROGRAM",
+    "title": "Quarter-Year",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.40905005430016894",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Quarter-Year",
+    "description": "",
+    "tags": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "3c4bfe06-19aa-4c00-9cd6-827bdf2ea2a7",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Answer"
+    ],
+    "qFieldLabels": [
+      "Answer"
+    ],
+    "qAlias": "Answer",
+    "qOrigin": "PROGRAM",
+    "title": "Answer",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.08234827783141174",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Answer",
+    "description": "",
+    "tags": []
+  }
+}

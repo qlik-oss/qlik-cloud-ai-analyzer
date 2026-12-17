@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "83c55de1-b100-4aee-89ec-9d1aa08dca7c",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Day of Month"
+    ],
+    "qFieldLabels": [
+      "Day of Month"
+    ],
+    "qAlias": "Day of Month",
+    "qOrigin": "PROGRAM",
+    "title": "Day of Month",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.4050142704366525",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Day of Month",
+    "description": "",
+    "tags": []
+  }
+}

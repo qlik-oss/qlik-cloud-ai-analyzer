@@ -1,0 +1,15 @@
+{
+  "qInfo": {
+    "qId": "28789b86-6f8a-4412-abc9-f59b67237617",
+    "qType": "variable"
+  },
+  "qMetaDef": {},
+  "qName": "vPriorMonthMTD",
+  "qNumberPresentation": {
+    "qType": "U",
+    "qnDec": 10,
+    "qUseThou": 0
+  },
+  "qDefinition": "[Day of Month]= {\"<=$(=max( {$< [Month Serial] = {\"$(=max([Month Serial]))\"} >} [Day of Month] ))\"}\r\n,[Month Serial]={\"$(=max([Month Serial])-1)\"}\n,Year=\n,Month=\n,[Year-Month]\n,[Quarter]=\n,[Quarter-Year]=",
+  "tags": []
+}

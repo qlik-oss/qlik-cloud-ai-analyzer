@@ -9,7 +9,7 @@
       "description": ""
     },
     "creationDate": "2026-07-13T12:40:13.074Z",
-    "rank": 2.343750,
+    "rank": 2.390625,
     "thumbnail": {
       "qStaticContentUrlDef": {}
     },
@@ -114,10 +114,10 @@
               "qDef": {
                 "qGrouping": "N",
                 "qFieldDefs": [
-                  "Knowledgebase Tenant Name"
+                  "=[Tenant Name]"
                 ],
                 "qFieldLabels": [
-                  ""
+                  "Tenant Name"
                 ],
                 "qSortCriterias": [
                   {

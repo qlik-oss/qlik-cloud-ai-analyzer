@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "350e99a6-19ff-47ea-acc7-1cafd586d21e",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Space Description"
+    ],
+    "qFieldLabels": [
+      "Space Description"
+    ],
+    "qAlias": "Space Description",
+    "qOrigin": "PROGRAM",
+    "title": "Space Description",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.5823933284313864",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Space Description",
+    "description": "",
+    "tags": []
+  }
+}

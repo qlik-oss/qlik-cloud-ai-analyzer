@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "561cc78e-d9e3-46ca-bb49-56a8c73bfa4a",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Question Asked By Id"
+    ],
+    "qFieldLabels": [
+      "Question Asked By Id"
+    ],
+    "qAlias": "Question Asked By Id",
+    "qOrigin": "PROGRAM",
+    "title": "Question Asked By Id",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.6448824687620262",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Question Asked By Id",
+    "description": "",
+    "tags": []
+  }
+}

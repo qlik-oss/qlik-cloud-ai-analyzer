@@ -1,0 +1,27 @@
+{
+  "qInfo": {
+    "qId": "TTuJU",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "H",
+    "qFieldDefs": [
+      "Knowledgebase Name",
+      "Document Name"
+    ],
+    "qFieldLabels": [],
+    "qAlias": "Knowledgebase>Document",
+    "qOrigin": "PROGRAM",
+    "title": "Knowledgebase>Document",
+    "coloring": {
+      "changeHash": "0.4804471784462263",
+      "hasValueColors": false,
+      "colorMapRef": "TTuJU"
+    }
+  },
+  "qMetaDef": {
+    "title": "Knowledgebase>Document",
+    "description": "",
+    "tags": []
+  }
+}

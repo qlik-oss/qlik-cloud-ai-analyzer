@@ -1,0 +1,28 @@
+{
+  "qInfo": {
+    "qId": "d1c49675-f736-43b8-a493-52ac1e34cf57",
+    "qType": "dimension"
+  },
+  "qDim": {
+    "qGrouping": "N",
+    "qFieldDefs": [
+      "Thread Id"
+    ],
+    "qFieldLabels": [
+      "Thread Id"
+    ],
+    "qAlias": "Thread Id",
+    "qOrigin": "PROGRAM",
+    "title": "Thread Id",
+    "coloring": {
+      "colorMapRef": "SEwVXM",
+      "changeHash": "0.9990616126484386",
+      "hasValueColors": false
+    }
+  },
+  "qMetaDef": {
+    "title": "Thread Id",
+    "description": "",
+    "tags": []
+  }
+}
