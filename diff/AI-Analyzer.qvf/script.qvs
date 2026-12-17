@@ -397,6 +397,7 @@ sub GetAIMessagesNextPage
 
     for vPgTry = 1 to 3
         set ErrorMode = 0;
+        let vPgErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -414,10 +415,16 @@ sub GetAIMessagesNextPage
                 URL "https://$(vTenantName)/api/v1/cloud-assistants/threads/messages?$(vParams)"
         );
 
+        let vPgErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vPgErrAfter) = $(vPgErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vPgTry) < 3 then
             trace Next-page read failed (attempt $(vPgTry) of 3), retrying: $(vParams);
@@ -803,6 +810,13 @@ end sub
         trace Exiting Script, this monitoring app requires Cross Region Inference to be enabled in your tenant.;
         trace .......................................;
         trace .......................................;
+        // no data is extracted: the app still gets its empty tables, so every sheet finds its fields
+        call CreateEmptyDataModel;
+        // loop counters of the extract retries: clear them so no value of this reload is saved with the app
+        let vFbTry  = ;
+        let vCitTry = ;
+        let vKBTry  = ;
+        let vPgTry  = ;
         	if vu_multi_tenant_enabled = 1 then
                 call multiTenantLogic;
                 exit script;
@@ -2185,6 +2199,7 @@ trace vFeedback params = $(vParams);
         // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vFbTry = 1 to 3
         set ErrorMode = 0;
+        let vFbErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -2221,10 +2236,16 @@ trace vFeedback params = $(vParams);
 
         // capture before anything else resets it; ';' would end the trace statement early
         let vFbError = replace(ScriptErrorDetails, ';', ',');
+        let vFbErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vFbErrAfter) = $(vFbErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vFbTry) < 3 then
             trace Extract step 7b: feedback query failed (attempt $(vFbTry) of 3), retrying. Error: $(vFbError);
@@ -2380,6 +2401,7 @@ trace vCitations params = $(vParams);
         // fails is paged past with GetAIMessagesNextPage, which marks the extract incomplete
         for vCitTry = 1 to 3
         set ErrorMode = 0;
+        let vCitErrBefore = ScriptErrorCount;
 
         RestConnectorMasterTable:
         SQL SELECT
@@ -2423,10 +2445,16 @@ trace vCitations params = $(vParams);
 
         // capture before anything else resets it; ';' would end the trace statement early
         let vCitError = replace(ScriptErrorDetails, ';', ',');
+        let vCitErrAfter = ScriptErrorCount;
         set ErrorMode = 1;
 
-        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+        // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+        // only a success when it ended without a script error; a failed call's table is dropped
+        if $(vCitErrAfter) = $(vCitErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
             exit for;
+        end if
+        if not IsNull(TableNumber('RestConnectorMasterTable')) then
+            drop table RestConnectorMasterTable;
         end if
         if $(vCitTry) < 3 then
             trace Extract step 7c: citations query failed (attempt $(vCitTry) of 3), retrying. Error: $(vCitError);
@@ -3027,6 +3055,7 @@ if $(vDataExists_LegacyAssistant) > 0 then
             // feedback / sources lacks those nodes, which can make this query fail: errors are tolerated
             // for this call only, and the interactions are then read without them.
             set ErrorMode = 0;
+            let vLegacyErrBefore = ScriptErrorCount;
 
             RestConnectorMasterTable:
             SQL SELECT
@@ -3072,10 +3101,17 @@ if $(vDataExists_LegacyAssistant) > 0 then
 
             // capture before anything else resets it; ';' would end the trace statement early
             let vLegacyError = replace(ScriptErrorDetails, ';', ',');
+            let vLegacyErrAfter = ScriptErrorCount;
             set ErrorMode = 1;
 
             // 1 when this page is read by the fallback below, which brings no feedback / citations
             let vLegacyFallbackPage = 0;
+
+            // a failed call (e.g. HTTP 400 / 5xx) still leaves an empty RestConnectorMasterTable behind, so the call is
+            // only a success when it ended without a script error; a failed call's table is dropped
+            if $(vLegacyErrAfter) <> $(vLegacyErrBefore) and not IsNull(TableNumber('RestConnectorMasterTable')) then
+                drop table RestConnectorMasterTable;
+            end if
 
             if IsNull(TableNumber('RestConnectorMasterTable')) then
 
@@ -3280,7 +3316,8 @@ if $(vDataExists_LegacyAssistant) > 0 then
         let vTableRowCount = alt(NoOfRows('legacy_feedback_tmp'),0);
         trace === Extract step 8/14, Legacy Answers feedback table - $(vTableRowCount) rows. ===;
 
-        // all pages were read (a failed call stops the script), so even an empty result replaces the stored QVD (see 7b)
+        // all pages were read (a page that cannot be read even by the fallback, without feedback / sources, stops the
+        // script), so even an empty result replaces the stored QVD (see 7b)
         if $(vTableRowCount) = 0 then
             concatenate (legacy_feedback_tmp)
             load * inline [
@@ -5034,6 +5071,11 @@ Else
     drop tables AllFeedback_tmp, AllCitations_tmp;
     drop table Fact_tmp1;
     call CreateEmptyDataModel;
+    // loop counters of the extract retries: clear them so no value of this reload is saved with the app
+    let vFbTry  = ;
+    let vCitTry = ;
+    let vKBTry  = ;
+    let vPgTry  = ;
 	if vu_multi_tenant_enabled = 1 then
         call multiTenantLogic;
         exit script;
@@ -5794,6 +5836,15 @@ call CreateEmptyDataModel;
 let vFbTry  = ;
 let vCitTry = ;
 let vKBTry  = ;
+let vPgTry  = ;
+let vFbErrBefore = ;
+let vFbErrAfter = ;
+let vCitErrBefore = ;
+let vCitErrAfter = ;
+let vPgErrBefore = ;
+let vPgErrAfter = ;
+let vLegacyErrBefore = ;
+let vLegacyErrAfter = ;
 
 call multiTenantLogic;
 ///$tab EXIT
